@@ -22,6 +22,11 @@ import (
 // Grafana's own default datasource timeout.
 var upstreamResponseTimeout = 30 * time.Second
 
+// upstreamRequestTimeout bounds a whole upstream request: waiting for a
+// concurrency slot, any retries, and reading the response body. Without it a
+// response that stalls after its headers would hold a slot until the caller disconnected.
+var upstreamRequestTimeout = 30 * time.Second
+
 // Client is a thin HTTP client for an upstream Prometheus-compatible store.
 // It backs the passthrough path; the connection-pooling (keep-alive)
 // transport keeps the added gateway hop's overhead negligible versus
@@ -57,13 +62,24 @@ func New(baseURL string, maxConcurrent int) *Client {
 	trimmed := strings.TrimRight(baseURL, "/")
 	c := &Client{
 		baseURL: trimmed,
-		http:    &http.Client{Transport: upstream, Timeout: 30 * time.Second},
+		http:    &http.Client{Transport: upstream, Timeout: upstreamRequestTimeout},
 		probe:   &http.Client{Transport: transport, Timeout: 30 * time.Second},
 	}
 	if u, err := url.Parse(trimmed); err == nil && u.Scheme != "" && u.Host != "" {
-		c.proxy = newReverseProxy(u, upstream)
+		c.proxy = withDeadline(newReverseProxy(u, upstream), upstreamRequestTimeout)
 	}
 	return c
+}
+
+// withDeadline gives each proxied request the overall deadline the client's
+// own requests get from its Timeout. The proxy copies the response body before
+// ServeHTTP returns, so the deadline covers the body as well.
+func withDeadline(next http.Handler, timeout time.Duration) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 // URL returns the upstream base URL with any embedded credentials redacted.

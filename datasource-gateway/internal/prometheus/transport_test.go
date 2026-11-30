@@ -190,6 +190,102 @@ func TestBackoffCancelledByTheClientIsNotARetry(t *testing.T) {
 	}
 }
 
+// A retry is counted when it is sent, not when it starts waiting: one the
+// client cancels while every slot is taken never reaches the upstream.
+func TestRetryWaitingForASlotIsNotCounted(t *testing.T) {
+	release := make(chan struct{})
+	holding := make(chan struct{})
+	first := make(chan struct{})
+	var aHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if r.Form.Get("query") == "a" {
+			if aHits.Add(1) == 1 {
+				close(first)
+			}
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		close(holding)
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	retries := testutil.ToFloat64(metrics.UpstreamRetries.WithLabelValues(backend))
+	c := New(srv.URL, 1)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := c.Query(ctx, "a", time.Unix(0, 0))
+		done <- err
+	}()
+	<-first
+	// "b" takes the only slot while "a" backs off for a second.
+	go func() { _, _, _ = c.Query(context.Background(), "b", time.Unix(0, 0)) }()
+	<-holding
+	time.AfterFunc(1500*time.Millisecond, cancel)
+
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if aHits.Load() != 1 {
+		t.Errorf("upstream hits for the retried query = %d, want 1", aHits.Load())
+	}
+	if got := testutil.ToFloat64(metrics.UpstreamRetries.WithLabelValues(backend)) - retries; got != 0 {
+		t.Errorf("retries = %v, want 0 for a retry that never got a slot", got)
+	}
+}
+
+// A proxied response that stalls after its headers frees its slot at the
+// request deadline, so later requests still reach the upstream.
+func TestStalledResponseBodyFreesItsSlotAtTheDeadline(t *testing.T) {
+	saved := upstreamRequestTimeout
+	upstreamRequestTimeout = 200 * time.Millisecond
+	defer func() { upstreamRequestTimeout = saved }()
+
+	release := make(chan struct{})
+	var hits atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			_, _ = io.WriteString(w, `{"status":"success",`)
+			w.(http.Flusher).Flush()
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+			return
+		}
+		_, _ = io.WriteString(w, okBody)
+	}))
+	defer upstream.Close()
+	defer close(release)
+	gateway := httptest.NewServer(New(upstream.URL, 1).ReverseProxy())
+	defer gateway.Close()
+
+	get := func() (int, error) {
+		resp, err := http.Get(gateway.URL + "/api/v1/query?query=up")
+		if err != nil {
+			return 0, err
+		}
+		defer resp.Body.Close()
+		if _, err := io.ReadAll(resp.Body); err != nil {
+			return resp.StatusCode, err
+		}
+		return resp.StatusCode, nil
+	}
+	if _, err := get(); err == nil {
+		t.Error("the stalled response arrived whole; want it cut off at the deadline")
+	}
+	if status, err := get(); err != nil || status != http.StatusOK {
+		t.Errorf("request after the stalled one = (%d, %v), want 200", status, err)
+	}
+}
+
 // A 429 whose body stalls after the headers must not hold up the retry, or
 // its concurrency slot, until the body ends.
 func TestStalledRetryableBodyDoesNotBlockTheRetry(t *testing.T) {

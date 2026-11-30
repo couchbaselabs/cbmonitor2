@@ -42,10 +42,14 @@ func upstreamTransport(next http.RoundTripper, maxConcurrent int) http.RoundTrip
 // countedTransport records every request to the upstream, whether proxied or
 // issued by the client, including those that fail without a response: the proxy turns
 // those into 502s, so this is what separates a slow upstream from a slow gateway.
-// A request its caller cancelled counts as canceled, not as an upstream error.
+// A request its caller cancelled counts as canceled, not as an upstream error. A
+// retry is counted here too, so only one that is actually sent is counted.
 type countedTransport struct{ next http.RoundTripper }
 
 func (t countedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if isRetry(req.Context()) {
+		metrics.UpstreamRetries.WithLabelValues(backend).Inc()
+	}
 	start := time.Now()
 	resp, err := t.next.RoundTrip(req)
 	result := metrics.ResultCanceled
@@ -142,8 +146,17 @@ func (t retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if attempt, err = rewind(req); err != nil {
 			return nil, err
 		}
-		metrics.UpstreamRetries.WithLabelValues(backend).Inc()
+		// Counted by countedTransport once the attempt has a slot and is sent.
+		attempt = attempt.WithContext(context.WithValue(attempt.Context(), retryKey{}, true))
 	}
+}
+
+// retryKey marks a request context as a retry of an earlier attempt.
+type retryKey struct{}
+
+func isRetry(ctx context.Context) bool {
+	retry, _ := ctx.Value(retryKey{}).(bool)
+	return retry
 }
 
 func retryable(status int) bool {
