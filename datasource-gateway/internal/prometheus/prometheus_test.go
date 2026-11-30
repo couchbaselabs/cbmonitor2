@@ -29,7 +29,7 @@ func TestReverseProxyForwardsToUpstream(t *testing.T) {
 	defer upstream.Close()
 
 	// Upstream behind a /prometheus prefix, mimicking Mimir.
-	c := New(upstream.URL + "/prometheus")
+	c := New(upstream.URL+"/prometheus", 0)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/query?query=1", nil)
 	rec := httptest.NewRecorder()
@@ -57,7 +57,7 @@ func TestReverseProxyForwardsToUpstream(t *testing.T) {
 // upstream produces a Prometheus error envelope (not plain text), so Grafana's
 // Prometheus datasource gets a parseable response.
 func TestReverseProxyUpstreamDownReturnsPromError(t *testing.T) {
-	c := New("http://127.0.0.1:0/prometheus") // unroutable
+	c := New("http://127.0.0.1:0/prometheus", 0) // unroutable
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/query?query=1", nil)
 	rec := httptest.NewRecorder()
@@ -95,7 +95,7 @@ func TestRedactURL(t *testing.T) {
 
 // Client.URL is the value that reaches logs and /healthz.
 func TestClientURLIsRedacted(t *testing.T) {
-	c := New("http://user:pass@mimir:9009/prometheus")
+	c := New("http://user:pass@mimir:9009/prometheus", 0)
 	if strings.Contains(c.URL(), "pass") {
 		t.Errorf("Client.URL leaked credentials: %q", c.URL())
 	}
@@ -114,7 +114,7 @@ func TestReverseProxySendsEmbeddedCredentials(t *testing.T) {
 	defer upstream.Close()
 
 	withCreds := strings.Replace(upstream.URL, "http://", "http://mimir:s3cret@", 1)
-	c := New(withCreds + "/prometheus")
+	c := New(withCreds+"/prometheus", 0)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/query?query=1", nil)
 	rec := httptest.NewRecorder()
@@ -139,7 +139,7 @@ func TestReverseProxyGivesUpOnAnUnresponsiveUpstream(t *testing.T) {
 	saved := upstreamResponseTimeout
 	upstreamResponseTimeout = 50 * time.Millisecond
 	defer func() { upstreamResponseTimeout = saved }()
-	c := New(upstream.URL)
+	c := New(upstream.URL, 0)
 
 	rec := httptest.NewRecorder()
 	done := make(chan struct{})
@@ -174,7 +174,7 @@ func TestUpstreamRequestsAreCountedByResult(t *testing.T) {
 	}
 	ok, bad, failed := count("ok"), count("4xx"), count("error")
 
-	c := New(upstream.URL)
+	c := New(upstream.URL, 0)
 	c.ReverseProxy().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v1/query?query=up", nil))
 	c.ReverseProxy().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v1/query?query=bad", nil))
 	if _, _, err := c.Query(context.Background(), "up", time.Now()); err != nil {
@@ -183,7 +183,7 @@ func TestUpstreamRequestsAreCountedByResult(t *testing.T) {
 	if !c.Reachable(context.Background()) {
 		t.Fatal("upstream should be reachable")
 	}
-	New("http://127.0.0.1:0").ReverseProxy().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v1/query?query=up", nil))
+	New("http://127.0.0.1:0", 0).ReverseProxy().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/v1/query?query=up", nil))
 
 	if got := count("ok") - ok; got != 2 {
 		t.Errorf("ok = %v, want 2 (one proxied, one client query; not the health probe)", got)

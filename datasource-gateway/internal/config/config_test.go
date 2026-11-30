@@ -17,6 +17,9 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if cfg.Prometheus.URL != "http://localhost:9009/prometheus" {
 		t.Errorf("Prometheus.URL = %q", cfg.Prometheus.URL)
 	}
+	if cfg.Prometheus.MaxConcurrentRequests != 64 {
+		t.Errorf("Prometheus.MaxConcurrentRequests = %d, want 64", cfg.Prometheus.MaxConcurrentRequests)
+	}
 	if !cfg.Couchbase.Enabled {
 		t.Error("Couchbase.Enabled should default to true")
 	}
@@ -96,6 +99,7 @@ func TestApplyFlagOverrides(t *testing.T) {
 // `docker inspect` would expose them.
 func TestEnvOverrides(t *testing.T) {
 	t.Setenv("DSG_PROMETHEUS_URL", "http://mimir:9009/prometheus")
+	t.Setenv("DSG_PROMETHEUS_MAX_CONCURRENT_REQUESTS", "4")
 	t.Setenv("DSG_COUCHBASE_PASSWORD", "s3cret")
 	t.Setenv("DSG_COUCHBASE_METADATA_SCOPE", "cbmonitor")
 	t.Setenv("DSG_SERVER_PORT", "9999")
@@ -107,6 +111,9 @@ func TestEnvOverrides(t *testing.T) {
 	}
 	if cfg.Prometheus.URL != "http://mimir:9009/prometheus" {
 		t.Errorf("Prometheus.URL = %q", cfg.Prometheus.URL)
+	}
+	if cfg.Prometheus.MaxConcurrentRequests != 4 {
+		t.Errorf("Prometheus.MaxConcurrentRequests = %d, want 4", cfg.Prometheus.MaxConcurrentRequests)
 	}
 	if cfg.Couchbase.Password != "s3cret" {
 		t.Errorf("Couchbase.Password = %q", cfg.Couchbase.Password)

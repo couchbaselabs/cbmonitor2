@@ -38,7 +38,7 @@ func TestInstrumentKeepsFlushing(t *testing.T) {
 }
 
 func TestResultForStatus(t *testing.T) {
-	for status, want := range map[int]string{0: "error", 200: "ok", 204: "ok", 400: "4xx", 422: "4xx", 502: "5xx"} {
+	for status, want := range map[int]string{0: "error", 200: "ok", 204: "ok", 400: "4xx", 422: "4xx", 429: "429", 502: "5xx", 503: "5xx"} {
 		if got := ResultForStatus(status); got != want {
 			t.Errorf("ResultForStatus(%d) = %q, want %q", status, got, want)
 		}

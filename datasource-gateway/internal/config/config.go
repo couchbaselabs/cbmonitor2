@@ -29,6 +29,10 @@ type Config struct {
 	// passthrough path (Prometheus-backed snapshots).
 	Prometheus struct {
 		URL string `yaml:"url"`
+		// MaxConcurrentRequests caps the requests in flight to the upstream,
+		// so a page's burst of panel queries cannot fill Mimir's per-tenant
+		// queue. 0 means no limit.
+		MaxConcurrentRequests int `yaml:"max_concurrent_requests"`
 	} `yaml:"prometheus"`
 	// Couchbase access for snapshot metadata (routing/time-windows) and
 	// metrics (the PromQL->SQL++ translation path).
@@ -50,20 +54,21 @@ type Config struct {
 // Reading secrets from the environment keeps them out of the process's argv,
 // where `ps` and `docker inspect` would expose them.
 var envOverrides = map[string]string{
-	"DSG_SERVER_PORT":                   "server.port",
-	"DSG_SERVER_HOST":                   "server.host",
-	"DSG_LOG_LEVEL":                     "logging.level",
-	"DSG_PROMETHEUS_URL":                "prometheus.url",
-	"DSG_COUCHBASE_ENABLED":             "couchbase.enabled",
-	"DSG_COUCHBASE_HOST":                "couchbase.host",
-	"DSG_COUCHBASE_USERNAME":            "couchbase.username",
-	"DSG_COUCHBASE_PASSWORD":            "couchbase.password",
-	"DSG_COUCHBASE_METADATA_BUCKET":     "couchbase.metadata_bucket",
-	"DSG_COUCHBASE_METADATA_SCOPE":      "couchbase.metadata_scope",
-	"DSG_COUCHBASE_METADATA_COLLECTION": "couchbase.metadata_collection",
-	"DSG_COUCHBASE_METRICS_BUCKET":      "couchbase.metrics_bucket",
-	"DSG_COUCHBASE_METRICS_SCOPE":       "couchbase.metrics_scope",
-	"DSG_COUCHBASE_METRICS_COLLECTION":  "couchbase.metrics_collection",
+	"DSG_SERVER_PORT":                        "server.port",
+	"DSG_SERVER_HOST":                        "server.host",
+	"DSG_LOG_LEVEL":                          "logging.level",
+	"DSG_PROMETHEUS_URL":                     "prometheus.url",
+	"DSG_PROMETHEUS_MAX_CONCURRENT_REQUESTS": "prometheus.max_concurrent_requests",
+	"DSG_COUCHBASE_ENABLED":                  "couchbase.enabled",
+	"DSG_COUCHBASE_HOST":                     "couchbase.host",
+	"DSG_COUCHBASE_USERNAME":                 "couchbase.username",
+	"DSG_COUCHBASE_PASSWORD":                 "couchbase.password",
+	"DSG_COUCHBASE_METADATA_BUCKET":          "couchbase.metadata_bucket",
+	"DSG_COUCHBASE_METADATA_SCOPE":           "couchbase.metadata_scope",
+	"DSG_COUCHBASE_METADATA_COLLECTION":      "couchbase.metadata_collection",
+	"DSG_COUCHBASE_METRICS_BUCKET":           "couchbase.metrics_bucket",
+	"DSG_COUCHBASE_METRICS_SCOPE":            "couchbase.metrics_scope",
+	"DSG_COUCHBASE_METRICS_COLLECTION":       "couchbase.metrics_collection",
 }
 
 // LoadConfig builds the configuration by layering, in increasing precedence:
@@ -238,6 +243,7 @@ func setDefaults(config *Config) {
 
 	// Prometheus (upstream) defaults
 	config.Prometheus.URL = "http://localhost:9009/prometheus"
+	config.Prometheus.MaxConcurrentRequests = 64
 
 	// Couchbase defaults
 	config.Couchbase.Enabled = true
