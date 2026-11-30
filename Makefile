@@ -1,4 +1,4 @@
-.PHONY: build clean test lint help go-version
+.PHONY: build clean test test-cm test-gateway test-plugin lint help go-version
 
 # Default target: Build all services
 build: build-cm build-gateway
@@ -80,10 +80,33 @@ clean-plugin:
 
 clean: clean-cm clean-plugin
 
+# Run every test suite
+test: test-cm test-gateway test-plugin
+
 # Run config-manager tests
 test-cm:
 	@echo "Running config-manager tests..."
-	@cd config-manager/tests && go test -v .
+	@cd config-manager && CGO_ENABLED=0 go test ./...
+
+# Run datasource-gateway tests
+test-gateway:
+	@echo "Running datasource-gateway tests..."
+	@cd datasource-gateway && CGO_ENABLED=0 go test ./...
+
+# Run the plugin's frontend and backend tests. The backend lives in pkg/;
+# ./... would also pick up Go packages shipped inside node_modules.
+test-plugin:
+	@echo "Running cbmonitor plugin tests..."
+	@cd cbmonitor && npm run test:ci && CGO_ENABLED=0 go test ./pkg/...
+
+# Vet the Go modules, then typecheck and lint the plugin frontend
+lint:
+	@echo "Vetting Go modules..."
+	@cd config-manager && CGO_ENABLED=0 go vet ./...
+	@cd datasource-gateway && CGO_ENABLED=0 go vet ./...
+	@cd cbmonitor && CGO_ENABLED=0 go vet ./pkg/...
+	@echo "Typechecking and linting the plugin frontend..."
+	@cd cbmonitor && npm run typecheck && npm run lint
 
 help:
 	@echo "Available targets:"
@@ -95,7 +118,11 @@ help:
 	@echo "  build-plugin 		- Build cbmonitor grafana-app plugin"
 	@echo "  build-plugin-docker 	- Build cbmonitor grafana-app plugin docker image"
 	@echo "  reload-plugin      - Rebuild plugin and restart container"
+	@echo "  test        		- Run every test suite"
 	@echo "  test-cm     		- Run config-manager tests"
+	@echo "  test-gateway 		- Run datasource-gateway tests"
+	@echo "  test-plugin 		- Run cbmonitor plugin frontend and backend tests"
+	@echo "  lint        		- Vet the Go modules, typecheck and lint the plugin"
 	@echo "  go-version GO=x.y.z 	- Set the Go version of every Go module"
 	@echo "  clean       		- Clean all build artifacts"
 	@echo "  clean-cm    		- Clean config-manager service build artifacts"
