@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { css } from '@emotion/css';
 import { SceneObjectBase, SceneComponentProps, SceneObjectState } from '@grafana/scenes';
-import { GrafanaTheme2, SelectableValue } from '@grafana/data';
-import { RadioButtonGroup, Select, Switch, ToolbarButton, useStyles2 } from '@grafana/ui';
+import { GrafanaTheme2 } from '@grafana/data';
+import { Combobox, ComboboxOption, RadioButtonGroup, Switch, ToolbarButton, useStyles2 } from '@grafana/ui';
 import { Cluster } from 'types/snapshot';
 import { layoutService, LayoutMode } from '../../services/layoutService';
 import { clusterFilterService } from '../../services/clusterFilterService';
@@ -135,8 +135,8 @@ function SettingsDropdownRenderer({ model }: SceneComponentProps<SettingsDropdow
         onLayoutChange?.();
     };
 
-    const handleClusterChange = (option: SelectableValue<string> | null) => {
-        const newValue = option?.value ?? ALL_CLUSTERS;
+    const handleClusterChange = (option: ComboboxOption<string>) => {
+        const newValue = option.value;
         setSelectedCluster(newValue);
         onClusterChange?.(newValue === ALL_CLUSTERS ? null : newValue);
     };
@@ -168,7 +168,7 @@ function SettingsDropdownRenderer({ model }: SceneComponentProps<SettingsDropdow
         { label: 'Rows', value: 'rows' as LayoutMode, icon: 'list-ul' },
     ];
 
-    const clusterOptions: Array<SelectableValue<string>> = [
+    const clusterOptions: Array<ComboboxOption<string>> = [
         { label: 'All clusters', value: ALL_CLUSTERS },
         ...clusters.map((cluster, index) => ({
             label: cluster.name || `Cluster ${index + 1}`,
@@ -206,7 +206,7 @@ function SettingsDropdownRenderer({ model }: SceneComponentProps<SettingsDropdow
                     {showClusterSection && clusters.length > 0 && (
                         <div className={styles.section}>
                             <div className={styles.sectionLabel}>Cluster Filter</div>
-                            <Select
+                            <Combobox
                                 options={clusterOptions}
                                 value={selectedCluster}
                                 onChange={handleClusterChange}

@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { SceneObjectBase, SceneComponentProps, SceneObjectState } from '@grafana/scenes';
-import { SelectableValue } from '@grafana/data';
 import { locationService } from '@grafana/runtime';
-import { IconButton, Select } from '@grafana/ui';
+import { Combobox, ComboboxOption, IconButton } from '@grafana/ui';
 import { Cluster } from 'types/snapshot';
 import { clusterFilterService } from '../../services/clusterFilterService';
 import { clusterDrilldownUrl } from '../../pages/clusterDrilldownPage';
@@ -43,7 +42,7 @@ function ClusterToggleRenderer({ model }: SceneComponentProps<ClusterToggle>) {
 
     // Build options with "All clusters" as default
     // Note: label is displayed, value (UUID) is used internally for filtering
-    const options: Array<SelectableValue<string>> = [
+    const options: Array<ComboboxOption<string>> = [
         {
             label: 'All clusters',
             value: ALL_CLUSTERS,
@@ -56,8 +55,8 @@ function ClusterToggleRenderer({ model }: SceneComponentProps<ClusterToggle>) {
         })),
     ];
 
-    const handleChange = (option: SelectableValue<string> | null) => {
-        const newValue = option?.value ?? ALL_CLUSTERS;
+    const handleChange = (option: ComboboxOption<string>) => {
+        const newValue = option.value;
         setSelectedCluster(newValue);
         if (onClusterChange) {
             // Convert ALL_CLUSTERS back to null for the callback
@@ -83,7 +82,7 @@ function ClusterToggleRenderer({ model }: SceneComponentProps<ClusterToggle>) {
                 <span style={{ fontSize: '12px', color: '#666' }}>No clusters in metadata</span>
             ) : (
                 <>
-                    <Select
+                    <Combobox
                         options={options}
                         value={selectedCluster}
                         onChange={handleChange}
