@@ -128,7 +128,8 @@ func (t retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			logFailure(req, resp, nil, n+1, time.Since(start))
 			return resp, nil
 		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		// Closed unread: draining it for connection reuse would wait on an
+		// upstream that stalls mid-body, holding the concurrency slot meanwhile.
 		_ = resp.Body.Close()
 		metrics.UpstreamRetries.WithLabelValues(backend).Inc()
 
@@ -168,13 +169,16 @@ func rewind(req *http.Request) (*http.Request, error) {
 	return next, nil
 }
 
-// retryDelay is the wait before retry n+1: the upstream's Retry-After when it
-// gives whole seconds, else exponential backoff with jitter over the upper
-// half of the interval, so a burst of rejected requests does not come back
-// in step. Either way it is capped at retryMaxDelay.
+// retryDelay is the wait before retry n+1: the upstream's Retry-After, given
+// as seconds or as an HTTP date, else exponential backoff with jitter over the
+// upper half of the interval, so a burst of rejected requests does not come
+// back in step. Either way it is capped at retryMaxDelay.
 func retryDelay(n int, retryAfter string) time.Duration {
 	if secs, err := strconv.Atoi(retryAfter); err == nil && secs >= 0 {
 		return min(time.Duration(secs)*time.Second, retryMaxDelay)
+	}
+	if at, err := http.ParseTime(retryAfter); err == nil {
+		return min(max(time.Until(at), 0), retryMaxDelay)
 	}
 	d := min(retryBaseDelay<<n, retryMaxDelay)
 	half := d / 2

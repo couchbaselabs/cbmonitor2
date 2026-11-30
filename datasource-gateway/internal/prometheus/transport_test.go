@@ -147,11 +147,58 @@ func TestRetryDelayHonoursRetryAfterUpToTheCap(t *testing.T) {
 	if got := retryDelay(0, "120"); got != retryMaxDelay {
 		t.Errorf("Retry-After 120 = %v, want the %v cap", got, retryMaxDelay)
 	}
+	date := func(d time.Duration) string { return time.Now().Add(d).UTC().Format(http.TimeFormat) }
+	if got := retryDelay(0, date(time.Second)); got <= 0 || got > time.Second {
+		t.Errorf("Retry-After a date 1s ahead = %v, want within (0, 1s]", got)
+	}
+	if got := retryDelay(0, date(time.Hour)); got != retryMaxDelay {
+		t.Errorf("Retry-After a date 1h ahead = %v, want the %v cap", got, retryMaxDelay)
+	}
+	if got := retryDelay(0, date(-time.Hour)); got != 0 {
+		t.Errorf("Retry-After a past date = %v, want 0", got)
+	}
 	for n := range 6 {
 		ceiling := min(retryBaseDelay<<n, retryMaxDelay)
 		if got := retryDelay(n, ""); got < ceiling/2 || got > ceiling {
 			t.Errorf("retry %d waits %v, want within [%v, %v]", n, got, ceiling/2, ceiling)
 		}
+	}
+}
+
+// A 429 whose body stalls after the headers must not hold up the retry, or
+// its concurrency slot, until the body ends.
+func TestStalledRetryableBodyDoesNotBlockTheRetry(t *testing.T) {
+	fastRetries(t)
+	release := make(chan struct{})
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, `{"status":"error"`)
+			w.(http.Flusher).Flush()
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+			return
+		}
+		_, _ = io.WriteString(w, okBody)
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	done := make(chan int, 1)
+	go func() {
+		_, status, _ := New(srv.URL, 1).Query(context.Background(), "up", time.Unix(0, 0))
+		done <- status
+	}()
+	select {
+	case status := <-done:
+		if status != http.StatusOK {
+			t.Errorf("status = %d, want 200 from the retry", status)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the retry waited on the stalled 429 body")
 	}
 }
 
