@@ -59,6 +59,7 @@ func main() {
 		"server_port", cfg.Server.Port,
 		"logging_level", cfg.Logging.Level,
 		"prometheus_url", prometheus.RedactURL(cfg.Prometheus.URL),
+		"prometheus_max_concurrent_requests", cfg.Prometheus.MaxConcurrentRequests,
 		"couchbase_enabled", cfg.Couchbase.Enabled,
 		"couchbase_host", cfg.Couchbase.Host,
 		"couchbase_metadata_bucket", cfg.Couchbase.MetadataBucket,
@@ -66,7 +67,7 @@ func main() {
 	)
 
 	// Upstream Prometheus client (passthrough path) — always constructed.
-	promClient := prometheus.New(cfg.Prometheus.URL)
+	promClient := prometheus.New(cfg.Prometheus.URL, cfg.Prometheus.MaxConcurrentRequests)
 
 	// Couchbase client (metadata + metrics). Non-blocking: a connect error or
 	// an unreachable cluster degrades to the Prometheus-only path rather than failing startup.

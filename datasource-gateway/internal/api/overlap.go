@@ -13,6 +13,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -179,6 +180,12 @@ func (h *Handler) serveOverlap(w http.ResponseWriter, r *http.Request, ids []str
 		})
 	}
 	_ = g.Wait()
+
+	if errors.Is(r.Context().Err(), context.Canceled) {
+		// The client went away, so its legs were cut short rather than failing.
+		w.WriteHeader(metrics.StatusClientClosedRequest)
+		return
+	}
 
 	warnings := make([]string, 0, len(legErrs))
 	for _, e := range legErrs {

@@ -22,6 +22,11 @@ import (
 // Grafana's own default datasource timeout.
 var upstreamResponseTimeout = 30 * time.Second
 
+// upstreamRequestTimeout bounds a whole upstream request: waiting for a
+// concurrency slot, any retries, and reading the response body. Without it a
+// response that stalls after its headers would hold a slot until the caller disconnected.
+var upstreamRequestTimeout = 30 * time.Second
+
 // Client is a thin HTTP client for an upstream Prometheus-compatible store.
 // It backs the passthrough path; the connection-pooling (keep-alive)
 // transport keeps the added gateway hop's overhead negligible versus
@@ -35,8 +40,10 @@ type Client struct {
 }
 
 // New builds a client for the given upstream base URL with a keep-alive
-// transport and a reverse proxy to the upstream's Prometheus API.
-func New(baseURL string) *Client {
+// transport and a reverse proxy to the upstream's Prometheus API. Both send
+// at most maxConcurrent requests to the upstream at once (0 for no limit)
+// and retry a 429 or 503.
+func New(baseURL string, maxConcurrent int) *Client {
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: (&net.Dialer{
@@ -51,34 +58,28 @@ func New(baseURL string) *Client {
 		ExpectContinueTimeout: 1 * time.Second,
 		ResponseHeaderTimeout: upstreamResponseTimeout,
 	}
-	counted := countedTransport{next: transport}
+	upstream := upstreamTransport(transport, maxConcurrent)
 	trimmed := strings.TrimRight(baseURL, "/")
 	c := &Client{
 		baseURL: trimmed,
-		http:    &http.Client{Transport: counted, Timeout: 30 * time.Second},
+		http:    &http.Client{Transport: upstream, Timeout: upstreamRequestTimeout},
 		probe:   &http.Client{Transport: transport, Timeout: 30 * time.Second},
 	}
 	if u, err := url.Parse(trimmed); err == nil && u.Scheme != "" && u.Host != "" {
-		c.proxy = newReverseProxy(u, counted)
+		c.proxy = withDeadline(newReverseProxy(u, upstream), upstreamRequestTimeout)
 	}
 	return c
 }
 
-// countedTransport records every request to the upstream, whether proxied or
-// issued by the client, including those that fail without a response: the
-// proxy turns those into 502s, so this is what separates a slow upstream from
-// a slow gateway.
-type countedTransport struct{ next http.RoundTripper }
-
-func (t countedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	start := time.Now()
-	resp, err := t.next.RoundTrip(req)
-	status := 0
-	if err == nil {
-		status = resp.StatusCode
-	}
-	metrics.ObserveUpstream("mimir", metrics.ResultForStatus(status), time.Since(start))
-	return resp, err
+// withDeadline gives each proxied request the overall deadline the client's
+// own requests get from its Timeout. The proxy copies the response body before
+// ServeHTTP returns, so the deadline covers the body as well.
+func withDeadline(next http.Handler, timeout time.Duration) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 // URL returns the upstream base URL with any embedded credentials redacted.
@@ -197,7 +198,8 @@ func (c *Client) Close() error {
 // newReverseProxy builds a single-host reverse proxy to target over the given
 // transport. The request path is joined onto the target's path (so an upstream
 // behind a prefix like /prometheus works), and upstream failures are rendered
-// as a Prometheus error envelope rather than plain text.
+// as a Prometheus error envelope rather than plain text. A request whose
+// client went away is recorded as 499.
 //
 // Credentials embedded in the target URL are sent as basic auth on every proxied request.
 // The stock director copies only scheme, host and path from the target, and the proxy drives
@@ -218,7 +220,12 @@ func newReverseProxy(target *url.URL, transport http.RoundTripper) *httputil.Rev
 			req.SetBasicAuth(target.User.Username(), password)
 		}
 	}
-	rp.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+	rp.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		if canceled(r) {
+			// The client has gone; record why rather than blaming the upstream.
+			w.WriteHeader(metrics.StatusClientClosedRequest)
+			return
+		}
 		writePromError(w, http.StatusBadGateway, "bad_gateway", fmt.Sprintf("upstream request failed: %v", err))
 	}
 	return rp

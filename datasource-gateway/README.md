@@ -53,6 +53,13 @@ or a failing upstream) drops out of the result rather than failing the whole
 query, and the reason is reported in the response's `warnings` so the panel
 shows it.
 
+Requests to the upstream, passthrough and overlap legs alike, share a
+concurrency limit (`prometheus.max_concurrent_requests`). A 429 or 503 from
+the upstream is retried up to three times with jittered backoff (honouring
+`Retry-After`, at most 2 s per wait) as long as the request's deadline allows;
+one that still fails is logged at warn with its endpoint, status, attempts and
+duration, never the query text.
+
 Known limitation: label/series endpoints are not served from Couchbase. For a
 Couchbase-backed snapshot they return whatever the upstream holds (typically
 nothing). This only affects Grafana Explore's metric browser against
@@ -98,12 +105,14 @@ text.
 
 | Metric | Labels | Meaning |
 |---|---|---|
-| `datasource_gateway_http_requests_total` | `route`, `code` | Requests. `route` is `query_range`, `query`, `labels`, `series`, `label_values`, `passthrough` or `healthz`. |
+| `datasource_gateway_http_requests_total` | `route`, `code` | Requests. `route` is `query_range`, `query`, `labels`, `series`, `label_values`, `passthrough` or `healthz`. `code` 499 is a request whose client went away before it was answered. |
 | `datasource_gateway_http_request_duration_seconds` | `route` | Request latency, up to 120 s for the Couchbase Server path. |
 | `datasource_gateway_route_decisions_total` | `store`, `reason` | How each query was routed. `lookup_failed` means the metadata read failed and the query ran without the snapshot's window, so the panel can show data outside it. `not_found` is a job that is not a snapshot; `live` is a running snapshot, looked up on every request; `cache_hit` and `resolved` are finished snapshots. |
 | `datasource_gateway_metadata_lookup_duration_seconds` | `result` | Metadata reads (`ok`, `not_found`, `error`). Concurrent requests for one snapshot share a read. |
-| `datasource_gateway_upstream_requests_total` | `backend`, `result` | Requests to `mimir` and `couchbase` by `ok`, `4xx`, `5xx` (the backend's HTTP status) or `error` (no usable response; for Mimir the proxy answers 502). |
+| `datasource_gateway_upstream_requests_total` | `backend`, `result` | Requests to `mimir` and `couchbase` by `ok`, `4xx`, `429`, `5xx` (the backend's HTTP status), `error` (no usable response; for Mimir the proxy answers 502) or `canceled` (the client went away first). Each retry is counted. |
 | `datasource_gateway_upstream_request_duration_seconds` | `backend` | Backend latency. |
+| `datasource_gateway_upstream_retries_total` | `backend` | Mimir requests sent again after a 429 or 503. |
+| `datasource_gateway_upstream_in_flight`, `_upstream_waiting` | `backend` | Mimir requests holding a concurrency slot, and those waiting for one. Waiting requests mean `prometheus.max_concurrent_requests` is the limit. |
 | `datasource_gateway_router_cache_entries` | | Finished snapshots' routes held in the cache. |
 | `datasource_gateway_couchbase_ready` | | 1 once both buckets answer. |
 | `datasource_gateway_build_info` | `version`, `revision` | 1 for the running build. |
@@ -139,6 +148,7 @@ anyone who can run `ps` or `docker inspect`.
 | `server.host` | `DSG_SERVER_HOST` | `0.0.0.0` | |
 | `logging.level` | `DSG_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `prometheus.url` | `DSG_PROMETHEUS_URL` | `http://localhost:9009/prometheus` | Upstream Prometheus-compatible store for the passthrough path. |
+| `prometheus.max_concurrent_requests` | `DSG_PROMETHEUS_MAX_CONCURRENT_REQUESTS` | `64` | Requests in flight to the upstream at once; the rest wait. The default stays below Mimir's default per-tenant queue of 100, so a compare page's burst of panel queries cannot fill it. `0` for no limit. |
 | `couchbase.enabled` | `DSG_COUCHBASE_ENABLED` | `true` | `false` serves the Prometheus path only. |
 | `couchbase.host` | `DSG_COUCHBASE_HOST` | `localhost` | |
 | `couchbase.username` | `DSG_COUCHBASE_USERNAME` | `Administrator` | |
