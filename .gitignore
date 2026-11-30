@@ -51,4 +51,7 @@ yarn.lock
 Dockerfile.standalone
 cbmonitor-standalone.tar.gz
 build-and-deploy.sh
-run.sh 
+run.sh
+
+# Local-only notes, never committed
+*.local.md
