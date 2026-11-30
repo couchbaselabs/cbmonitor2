@@ -165,6 +165,31 @@ func TestRetryDelayHonoursRetryAfterUpToTheCap(t *testing.T) {
 	}
 }
 
+// A client that goes away while the gateway backs off is not retried, so the
+// retry is not counted.
+func TestBackoffCancelledByTheClientIsNotARetry(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Retry-After", "2")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	retries := testutil.ToFloat64(metrics.UpstreamRetries.WithLabelValues(backend))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	if _, _, err := New(srv.URL, 0).Query(ctx, "up", time.Unix(0, 0)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if hits.Load() != 1 {
+		t.Errorf("upstream hits = %d, want 1", hits.Load())
+	}
+	if got := testutil.ToFloat64(metrics.UpstreamRetries.WithLabelValues(backend)) - retries; got != 0 {
+		t.Errorf("retries = %v, want 0 for a backoff the client cancelled", got)
+	}
+}
+
 // A 429 whose body stalls after the headers must not hold up the retry, or
 // its concurrency slot, until the body ends.
 func TestStalledRetryableBodyDoesNotBlockTheRetry(t *testing.T) {

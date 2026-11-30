@@ -131,7 +131,6 @@ func (t retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		// Closed unread: draining it for connection reuse would wait on an
 		// upstream that stalls mid-body, holding the concurrency slot meanwhile.
 		_ = resp.Body.Close()
-		metrics.UpstreamRetries.WithLabelValues(backend).Inc()
 
 		timer := time.NewTimer(wait)
 		select {
@@ -143,6 +142,7 @@ func (t retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if attempt, err = rewind(req); err != nil {
 			return nil, err
 		}
+		metrics.UpstreamRetries.WithLabelValues(backend).Inc()
 	}
 }
 
