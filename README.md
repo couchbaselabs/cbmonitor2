@@ -133,7 +133,7 @@ datasource-gateway/   datasource-gateway service (Go)
 configs/              default config for both services
 deployments/docker/   Dockerfiles and compose files for both services
 docs/                 design and API docs
-.github/              release workflow and release notes script
+.github/              CI and release workflows, release notes script
 ```
 
 Each Go component is its own module with its own `go.mod`.
@@ -180,10 +180,15 @@ Run a service binary directly, overriding settings with `section.field=value`:
 ### Testing
 
 ```sh
-cd config-manager && go test ./...
-cd datasource-gateway && go test ./...
-cd cbmonitor && go test ./pkg/... && npm run typecheck && npm run lint && npm run test:ci
+make test             # every test suite
+make test-cm          # config-manager
+make test-gateway     # datasource-gateway
+make test-plugin      # plugin frontend (Jest) and backend (Go)
+make lint             # go vet, plugin typecheck and eslint
 ```
+
+CI runs the same checks on every pull request and push to main
+(`.github/workflows/ci.yml`).
 
 `npm run e2e` runs the Playwright tests against a Grafana started with
 `npm run server`.

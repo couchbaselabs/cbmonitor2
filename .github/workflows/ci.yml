@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    name: Go (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - module: config-manager
+            packages: ./...
+          - module: datasource-gateway
+            packages: ./...
+          # The plugin backend lives in pkg/; the module root also holds node_modules.
+          - module: cbmonitor
+            packages: ./pkg/...
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+
+      - name: Vet
+        run: go vet ${{ matrix.packages }}
+
+      - name: Test
+        run: go test ${{ matrix.packages }}
+
+      - name: Build
+        run: go build ${{ matrix.packages }}
+
+  plugin:
+    name: Plugin frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cbmonitor
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: cbmonitor/.nvmrc
+          cache: 'npm'
+          cache-dependency-path: cbmonitor/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test:ci
+
+      - name: Build
+        run: npm run build
