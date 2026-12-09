@@ -28,6 +28,14 @@ export const ROUTE_PATHS = {
 };
 
 /**
+ * The snapshot IDs to compare: trimmed, blanks dropped, and each ID kept once,
+ * in first-seen order. Comparing a snapshot with itself would query it twice.
+ */
+export function distinctSnapshotIds(ids: string[]): string[] {
+  return [...new Set(ids.map((id) => id.trim()).filter((id) => id.length > 0))];
+}
+
+/**
  * Prefixes a route with the plugin's base URL.
  * Accepts a route string (no leading slash) or a full path (with leading slash).
  *

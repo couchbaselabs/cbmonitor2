@@ -53,23 +53,41 @@ type promSeries struct {
 	Value  []interface{}     `json:"value,omitempty"`
 }
 
-// splitJobs returns the snapshot IDs from the query's job matcher. Regex
-// escapes the frontend may add to matcher alternations are stripped, so the
-// returned IDs are plain snapshot IDs. IDs are deduped preserving order.
+// splitJobs returns the snapshot IDs from the query's job matcher, each once,
+// in the order named.
 func splitJobs(query string) []string {
+	seen := map[string]bool{}
+	var ids []string
+	for _, id := range namedJobs(query) {
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// isComparison reports whether the query's job matcher names two or more
+// snapshots, counting a repeated one: job=~"a|a" compares a snapshot with
+// itself and is served on the overlap axis like any other comparison, while
+// job=~"a|" names one snapshot.
+func isComparison(query string) bool {
+	return len(namedJobs(query)) > 1
+}
+
+// namedJobs returns every snapshot ID the query's job matcher names, repeats
+// included. Regex escapes the frontend may add to matcher alternations are
+// stripped, so the returned IDs are plain snapshot IDs.
+func namedJobs(query string) []string {
 	m := jobSelectorRe.FindStringSubmatch(query)
 	if len(m) < 2 {
 		return nil
 	}
-	seen := map[string]bool{}
 	var ids []string
 	for _, part := range strings.Split(m[1], "|") {
-		id := strings.ReplaceAll(strings.TrimSpace(part), `\`, "")
-		if id == "" || seen[id] {
-			continue
+		if id := strings.ReplaceAll(strings.TrimSpace(part), `\`, ""); id != "" {
+			ids = append(ids, id)
 		}
-		seen[id] = true
-		ids = append(ids, id)
 	}
 	return ids
 }

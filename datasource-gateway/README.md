@@ -13,6 +13,7 @@ Per query it routes by snapshot:
   against Couchbase (rate/irate/increase computed in Go; no Couchbase UDFs).
 - **Overlap comparison** (`job=~"a|b"`) — fetch each snapshot over its own
   window and shift timestamps to a shared `t=0` axis so they can be overlaid.
+  A snapshot named twice (`job=~"a|a"`) is fetched once, on the same axis.
 
 Because the interface is a strict superset of the Prometheus HTTP API, a
 deployment that doesn't need Couchbase or overlap can simply point its Grafana

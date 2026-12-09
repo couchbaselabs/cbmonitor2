@@ -2,7 +2,7 @@ import React from 'react';
 import { SceneObjectBase, SceneObjectState, SceneComponentProps } from '@grafana/scenes';
 import { Alert, Button, Input, useStyles2, Icon } from '@grafana/ui';
 import { locationService } from '@grafana/runtime';
-import { prefixRoute, ROUTE_PATHS } from '../../utils/utils.routing';
+import { prefixRoute, ROUTE_PATHS, distinctSnapshotIds } from '../../utils/utils.routing';
 import { seedInputValues } from './inputSeed';
 
 /**
@@ -168,10 +168,12 @@ function InputSceneRenderer({ model }: SceneComponentProps<InputScene>) {
     const [localError, setLocalError] = React.useState<string | undefined>(undefined);
 
     const handleSubmit = () => {
-        const parts = ids.map((p) => p.trim()).filter((p) => p.length > 0);
+        const entered = ids.map((p) => p.trim()).filter((p) => p.length > 0);
+        const parts = distinctSnapshotIds(entered);
 
         if (parts.length < (minInputs || 1)) {
-            setLocalError(`Please enter at least ${minInputs} value${(minInputs || 1) > 1 ? 's' : ''}.`);
+            const different = entered.length > parts.length ? ' different' : '';
+            setLocalError(`Please enter at least ${minInputs}${different} value${(minInputs || 1) > 1 ? 's' : ''}.`);
             return;
         }
 

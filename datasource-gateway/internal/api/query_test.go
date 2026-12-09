@@ -639,10 +639,10 @@ func TestQueryRangeOutsideWindowFallsBackToFullWindow(t *testing.T) {
 	}
 }
 
-// A matcher whose alternation names one snapshot more than once still identifies that snapshot,
+// A matcher whose alternation pads one snapshot still identifies that snapshot,
 // so it must route on it rather than falling through unrouted.
-func TestQueryRangeDuplicateJobAlternationStillRoutes(t *testing.T) {
-	for _, matcher := range []string{`up{job=~"snap-1|snap-1"}`, `up{job=~"snap-1|"}`} {
+func TestQueryRangePaddedJobAlternationStillRoutes(t *testing.T) {
+	for _, matcher := range []string{`up{job=~"snap-1|"}`, `up{job=~"|snap-1"}`} {
 		rc := &recorder{}
 		cb := &fakeCouchbase{enabled: true, md: &couchbase.Metadata{
 			Store: "prometheus", TSStart: "2024-01-02T00:00:00Z", TSEnd: "2024-01-02T01:00:00Z",
@@ -653,6 +653,56 @@ func TestQueryRangeDuplicateJobAlternationStillRoutes(t *testing.T) {
 
 		if want := unixOf(t, "2024-01-02T00:00:00Z"); rc.start != want {
 			t.Errorf("%s: start = %q, want the snapshot window %q (query went unrouted)", matcher, rc.start, want)
+		}
+	}
+}
+
+// A snapshot compared with itself is still a comparison: the overlap panels
+// draw 0…duration, so its data must come back on that axis, not at absolute time.
+func TestSnapshotComparedWithItselfIsShifted(t *testing.T) {
+	start, _ := time.Parse(time.RFC3339, "2024-01-02T00:00:00Z")
+	cb := &fakeCouchbase{enabled: true, mdByID: overlapMetadata("prometheus", "prometheus")}
+	fp := &fakeProm{
+		proxy: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			t.Error("a self-comparison was passed through unshifted")
+		}),
+		rangeBody: map[string]string{
+			`kv_ops{job="snap-1"}`: fmt.Sprintf(
+				`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"job":"snap-1"},"values":[[%d,"1"]]}]}}`,
+				start.Unix()+30),
+		},
+	}
+	h := newTestHandlerWithProm(cb, fp, &fakeEvaluator{})
+
+	w := postQueryRange(h, `kv_ops{job=~"snap-1|snap-1"}`, "0", "3600")
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("code = %d, want 200", w.Code)
+	}
+	if len(fp.rangeCalls) != 1 {
+		t.Fatalf("upstream calls = %d, want 1 (the snapshot once)", len(fp.rangeCalls))
+	}
+	env := decodeEnvelope(t, w)
+	if len(env.Data.Result) != 1 {
+		t.Fatalf("series = %d, want 1", len(env.Data.Result))
+	}
+	if ts, _ := env.Data.Result[0].Values[0][0].(float64); ts != 30 {
+		t.Errorf("ts = %v, want 30 on the 0-based axis", env.Data.Result[0].Values[0][0])
+	}
+}
+
+func TestIsComparison(t *testing.T) {
+	cases := map[string]bool{
+		`kv_ops{job="snap-1"}`:           false,
+		`kv_ops{job=~"snap-1|"}`:         false,
+		`kv_ops`:                         false,
+		`kv_ops{job=~"snap-1|snap-2"}`:   true,
+		`kv_ops{job=~"snap-1|snap-1"}`:   true,
+		`kv_ops{job=~"snap\.1|snap\.1"}`: true,
+	}
+	for query, want := range cases {
+		if got := isComparison(query); got != want {
+			t.Errorf("isComparison(%q) = %v, want %v", query, got, want)
 		}
 	}
 }
@@ -722,13 +772,18 @@ func TestFloorStep(t *testing.T) {
 		{"exactly at the limit is untouched", start, start.Add(11000 * 15 * time.Second), 15 * time.Second, 15 * time.Second},
 		{"past the limit is raised", start, end, 15 * time.Second, 17 * time.Second},
 		{"an unparsed step is left alone", start, end, 0, 0},
+		// 10,999.2 s measured exactly, but 11,001 s once start is cut to the
+		// second for the upstream: 11,001 points at 1s.
+		{"a fractional start that widens the sent window is raised", start.Add(900 * time.Millisecond), start.Add(11001 * time.Second).Add(100 * time.Millisecond), time.Second, 2 * time.Second},
 	}
 	for _, c := range cases {
 		got := floorStep(c.start, c.end, c.step)
 		if got != c.want {
 			t.Errorf("%s: floorStep = %v, want %v", c.name, got, c.want)
 		}
-		if got > 0 && c.end.Sub(c.start)/got > maxPointsPerSeries {
+		// The window the upstream checks: start and end as sent, in whole seconds.
+		sent := time.Unix(c.end.Unix(), 0).Sub(time.Unix(c.start.Unix(), 0))
+		if got > 0 && sent/got > maxPointsPerSeries {
 			t.Errorf("%s: %v still exceeds %d points", c.name, got, maxPointsPerSeries)
 		}
 	}

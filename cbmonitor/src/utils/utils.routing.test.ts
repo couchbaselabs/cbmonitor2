@@ -1,4 +1,4 @@
-import { isSnapshotViewerPath, parseSnapshotIdFromPath } from './utils.routing';
+import { distinctSnapshotIds, isSnapshotViewerPath, parseSnapshotIdFromPath } from './utils.routing';
 
 describe('isSnapshotViewerPath', () => {
     it('is true for a snapshot viewer path with an id', () => {
@@ -37,5 +37,19 @@ describe('parseSnapshotIdFromPath', () => {
 
     it('returns undefined for an unrelated route', () => {
         expect(parseSnapshotIdFromPath('/a/cbmonitor/compare')).toBeUndefined();
+    });
+});
+
+describe('distinctSnapshotIds', () => {
+    it('keeps each ID once, in first-seen order', () => {
+        expect(distinctSnapshotIds(['b', 'a', 'b', 'a'])).toEqual(['b', 'a']);
+    });
+
+    it('trims IDs and drops blanks before deduping', () => {
+        expect(distinctSnapshotIds([' a', 'a ', '', '  ', 'b'])).toEqual(['a', 'b']);
+    });
+
+    it('reduces a snapshot compared with itself to one ID', () => {
+        expect(distinctSnapshotIds(['a', 'a'])).toEqual(['a']);
     });
 });

@@ -6,6 +6,7 @@ import { LegendDisplayMode, TooltipDisplayMode } from "@grafana/schema";
 import { layoutService } from "services/layoutService";
 import { NoUrlSyncTimeRange } from "./timeRange";
 import { overlapQueryCacheService } from "../services/overlapQueryCache";
+import { OVERLAP_X_FIELD, overlapTransform } from "./overlapFrames";
 
 let panelIdCounter = 0;
 const DEFAULT_OVERLAP_END_TIME_SECONDS = 3 * 60 * 60;
@@ -41,7 +42,7 @@ function createOverlapTimeRange(overlapEndTimeSeconds?: number): NoUrlSyncTimeRa
 function createOverlapDataTransformer(queryRunner: SceneQueryRunner): SceneDataTransformer {
     return new SceneDataTransformer({
         $data: queryRunner,
-        transformations: [
+        transformations: [overlapTransform([
             {
                 id: 'prepareTimeSeries',
                 options: {
@@ -72,11 +73,11 @@ function createOverlapDataTransformer(queryRunner: SceneQueryRunner): SceneDataT
                         operator: '/',
                         right: '1000',
                     },
-                    alias: 'TimeSeconds',
+                    alias: OVERLAP_X_FIELD,
                     replaceFields: false,
                 },
             },
-        ],
+        ])],
     });
 }
 
@@ -129,7 +130,7 @@ export function createOverlapMetricPanel(
     });
     
     panelBuilder.setUnit(options.unit ?? 'short');
-    panelBuilder.setOption('xField', 'TimeSeconds');
+    panelBuilder.setOption('xField', OVERLAP_X_FIELD);
     panelBuilder.setOverrides((b: any) => {
         b.matchFieldsWithName('Time').overrideCustomFieldConfig('hideFrom', {
             viz: true,
@@ -137,7 +138,7 @@ export function createOverlapMetricPanel(
             tooltip: true,
         });
         // Pin the visible x-domain to overlap bounds even when first/last points are not at 0/end.
-        b.matchFieldsWithName('TimeSeconds').overrideUnit('dtdhms').overrideMin(0).overrideMax(endTimeSeconds);
+        b.matchFieldsWithName(OVERLAP_X_FIELD).overrideUnit('dtdhms').overrideMin(0).overrideMax(endTimeSeconds);
         // this does not work and needs DEBUGGING
         if (options.legendFormat) {
             const legendTemplate = options.legendFormat.replace(/\{\{(\w+)\}\}/g, '${__field.labels.$1}');

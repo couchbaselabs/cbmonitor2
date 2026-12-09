@@ -1,6 +1,6 @@
 import { SceneAppPage, EmbeddedScene, SceneFlexLayout, SceneFlexItem } from '@grafana/scenes';
 import { dateTime } from '@grafana/data';
-import { ROUTES, prefixRoute, ROUTE_PATHS } from '../../utils/utils.routing';
+import { ROUTES, prefixRoute, ROUTE_PATHS, distinctSnapshotIds } from '../../utils/utils.routing';
 import { locationService } from '@grafana/runtime';
 import React from 'react';
 import { layoutService } from '../../services/layoutService';
@@ -208,18 +208,24 @@ comparisonPage.addActivationHandler(() => {
             snapshotIds = [params.snapshot];
         }
 
-        return snapshotIds.filter(id => id && id.trim().length > 0);
+        return snapshotIds.filter((id) => typeof id === 'string');
     };
 
     // Function to load snapshots for comparison based on current URL
     const loadSnapshotsFromUrl = () => {
-        const snapshotIds = getSnapshotIdsFromParams();
+        const requestedIds = getSnapshotIdsFromParams();
+        const snapshotIds = distinctSnapshotIds(requestedIds);
 
         // When snapshot count is invalid, show input page instead of error.
         // A single id (e.g. from the single-snapshot view's "Compare" button)
         // pre-fills the first input instead of starting from a blank form.
+        // A link that names one snapshot several times says so.
         if (snapshotIds.length < 2 || snapshotIds.length > 6) {
-            showCompareInput(undefined, snapshotIds.length === 1 ? snapshotIds : undefined);
+            const repeated = snapshotIds.length === 1 && requestedIds.filter((id) => id.trim().length > 0).length > 1;
+            showCompareInput(
+                repeated ? `Snapshot ${snapshotIds[0]} was given more than once. Enter at least 2 different snapshots to compare.` : undefined,
+                snapshotIds.length === 1 ? snapshotIds : undefined,
+            );
             currentLoadedSnapshotIds = [];
             return;
         }

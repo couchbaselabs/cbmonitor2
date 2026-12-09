@@ -32,7 +32,7 @@ func (h *Handler) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ids := splitJobs(r.Form.Get("query"))
-	if len(ids) > 1 {
+	if isComparison(r.Form.Get("query")) {
 		h.serveOverlap(w, r, ids, false)
 		return
 	}
@@ -103,8 +103,8 @@ func clipRange(route router.Route, reqStart, reqEnd time.Time) (time.Time, time.
 }
 
 // soleJob returns the snapshot ID when the query's job matcher resolves to
-// exactly one snapshot, else "". A matcher whose alternation repeats or pads a
-// single snapshot (job=~"a|a", job=~"a|") still routes on that snapshot.
+// exactly one snapshot, else "". A matcher whose alternation pads a single
+// snapshot (job=~"a|") still routes on that snapshot.
 func soleJob(ids []string) string {
 	if len(ids) != 1 {
 		return ""
@@ -126,7 +126,7 @@ func (h *Handler) handleQuery(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ids := splitJobs(r.Form.Get("query"))
-	if len(ids) > 1 {
+	if isComparison(r.Form.Get("query")) {
 		h.serveOverlap(w, r, ids, true)
 		return
 	}
@@ -277,9 +277,11 @@ const maxPointsPerSeries = 11000
 // wherever it substitutes a snapshot's full window for the client's range: an
 // overlap leg, or a stale time picker, keeps the step Grafana sized for a much
 // narrower range, and a long snapshot then fails the panel or drops out of a
-// comparison.
+// comparison. The window is measured in whole seconds, as start and end are
+// sent upstream, so a fractional start cut down to the second cannot widen it
+// past the limit.
 func floorStep(start, end time.Time, step time.Duration) time.Duration {
-	window := end.Sub(start)
+	window := time.Duration(end.Unix()-start.Unix()) * time.Second
 	if step <= 0 || window/step <= maxPointsPerSeries {
 		return step
 	}
