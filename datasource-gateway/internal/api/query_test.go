@@ -14,8 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
 	"github.com/couchbase/datasource-gateway/internal/cbeval"
 	"github.com/couchbase/datasource-gateway/internal/couchbase"
+	"github.com/couchbase/datasource-gateway/internal/metrics"
 	"github.com/couchbase/datasource-gateway/internal/router"
 )
 
@@ -63,7 +66,9 @@ type fakeProm struct {
 	// body; unmatched queries get an empty success vector.
 	instantBody  map[string]string
 	instantCalls []instantCall
-	mu           sync.Mutex
+	// rangeErr, when set, fails every QueryRange call without a response.
+	rangeErr error
+	mu       sync.Mutex
 }
 
 func (f *fakeProm) URL() string                      { return "http://upstream" }
@@ -73,6 +78,9 @@ func (f *fakeProm) QueryRange(_ context.Context, query string, start, end time.T
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.rangeCalls = append(f.rangeCalls, rangeCall{query: query, start: start, end: end, step: step})
+	if f.rangeErr != nil {
+		return nil, 0, f.rangeErr
+	}
 	if body, ok := f.rangeBody[query]; ok {
 		return []byte(body), http.StatusOK, nil
 	}
@@ -671,6 +679,30 @@ func TestOverlapReportsDroppedLegAsWarning(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(env.Warnings, " "), "snap-2") {
 		t.Errorf("warnings = %v, want one mentioning snap-2", env.Warnings)
+	}
+}
+
+// A comparison whose client went away mid-flight is cut short, not failed:
+// its legs are not counted as failures and the route records 499.
+func TestOverlapCancelledByClientIsNotALegFailure(t *testing.T) {
+	fp := &fakeProm{rangeErr: context.Canceled}
+	cb := &fakeCouchbase{enabled: true, mdByID: overlapMetadata("prometheus", "prometheus")}
+	h := newTestHandlerWithProm(cb, fp, &fakeEvaluator{})
+	before := testutil.ToFloat64(metrics.OverlapLegFailures)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	body := url.Values{"query": {`up{job=~"snap-1|snap-2"}`}, "start": {"0"}, "end": {"7200"}, "step": {"15"}}.Encode()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/query_range", strings.NewReader(body)).WithContext(ctx)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	h.handleQueryRange(w, req)
+
+	if w.Code != metrics.StatusClientClosedRequest {
+		t.Errorf("code = %d, want %d", w.Code, metrics.StatusClientClosedRequest)
+	}
+	if got := testutil.ToFloat64(metrics.OverlapLegFailures) - before; got != 0 {
+		t.Errorf("leg failures = %v, want 0 for a cancelled comparison", got)
 	}
 }
 

@@ -10,6 +10,9 @@ logging:
 # (Prometheus-backed snapshots).
 prometheus:
   url: "http://localhost:9009/prometheus"
+  # Requests in flight to the upstream at once; 0 for no limit. Keeps a
+  # compare page's burst of panel queries within Mimir's per-tenant queue.
+  max_concurrent_requests: 64
 
 # Couchbase access for snapshot metadata (routing + time windows) and
 # metrics (the PromQL->SQL++ translation path).

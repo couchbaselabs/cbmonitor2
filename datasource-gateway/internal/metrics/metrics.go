@@ -88,14 +88,31 @@ var (
 
 	UpstreamRequests = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "datasource_gateway_upstream_requests_total",
-		Help: "Requests to a backend (mimir, couchbase) by result (ok, 4xx, 5xx, error).",
+		Help: "Requests to a backend (mimir, couchbase) by result (ok, 4xx, 429, 5xx, error, canceled).",
 	}, []string{"backend", "result"})
 	UpstreamDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "datasource_gateway_upstream_request_duration_seconds",
 		Help:    "Backend request latency by backend.",
 		Buckets: latencyBuckets,
 	}, []string{"backend"})
+	UpstreamRetries = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "datasource_gateway_upstream_retries_total",
+		Help: "Backend requests sent again after a 429 or 503.",
+	}, []string{"backend"})
+	UpstreamInFlight = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "datasource_gateway_upstream_in_flight",
+		Help: "Backend requests holding one of the gateway's concurrency slots.",
+	}, []string{"backend"})
+	UpstreamWaiting = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "datasource_gateway_upstream_waiting",
+		Help: "Backend requests waiting for a concurrency slot.",
+	}, []string{"backend"})
 )
+
+// StatusClientClosedRequest is recorded for a request whose client went away
+// before it was answered (nginx's 499). Nothing reaches the client; the code
+// keeps those requests apart from upstream failures in the route metrics.
+const StatusClientClosedRequest = 499
 
 // RegisterBuildInfo exports the running build's version and revision as a
 // constant 1, so a dashboard shows which build is live.
@@ -130,6 +147,11 @@ const (
 	ResultOK = "ok"
 	// ResultError: the request failed without a response.
 	ResultError = "error"
+	// ResultCanceled: the caller cancelled the request, typically because the
+	// browser closed the panel's query, before the backend answered.
+	ResultCanceled = "canceled"
+	// ResultTooManyRequests: the backend answered 429, rate limited or queue full.
+	ResultTooManyRequests = "429"
 )
 
 // ObserveUpstream records one backend request.
@@ -144,6 +166,8 @@ func ResultForStatus(status int) string {
 	switch {
 	case status == 0:
 		return ResultError
+	case status == http.StatusTooManyRequests:
+		return ResultTooManyRequests
 	case status >= 500:
 		return "5xx"
 	case status >= 400:
