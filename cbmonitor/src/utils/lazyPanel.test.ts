@@ -1,6 +1,15 @@
 import React from 'react';
 import { act, render } from '@testing-library/react';
-import { LazyLoader, SceneFlexItem, SceneFlexLayout, SceneObjectBase, SceneObjectState, SceneQueryRunner } from '@grafana/scenes';
+import {
+    LazyLoader,
+    SceneFlexItem,
+    SceneFlexLayout,
+    SceneObjectBase,
+    SceneObjectState,
+    SceneQueryRunner,
+    VizPanel,
+} from '@grafana/scenes';
+import { setPluginImportUtils } from '@grafana/runtime';
 
 import { LazyPanel, keepDataActiveOnceSeen } from './lazyPanel';
 
@@ -99,5 +108,37 @@ describe('keepDataActiveOnceSeen', () => {
         scrollAllIntoView();
         view.unmount();
         expect($data.isActive).toBe(false);
+    });
+});
+
+describe('keepDataActiveOnceSeen with a VizPanel', () => {
+    beforeAll(() => {
+        // The plugin never loads; the panel renders its loading state, which
+        // still reports whether it is in view to its data.
+        setPluginImportUtils({
+            importPanelPlugin: () => new Promise(() => {}),
+            getPanelPluginFromCache: () => undefined,
+        });
+    });
+
+    it('queries a panel hidden while out of view when the time range changes', async () => {
+        // A runner with no queries ends in _setNoDataState once it gets past
+        // the in-view check, so each call is a query that was not skipped.
+        const ran = jest.spyOn(SceneQueryRunner.prototype as any, '_setNoDataState');
+        const $data = new SceneQueryRunner({ datasource: { uid: 'prom' }, queries: [] });
+        const lazy = new LazyPanel({ key: 'v1', body: new VizPanel({ pluginId: 'timeseries', $data }) });
+        const item = new SceneFlexItem({ body: lazy, $behaviors: [keepDataActiveOnceSeen(lazy)] });
+        const layout = new SceneFlexLayout({ children: [item] });
+        render(React.createElement(layout.Component, { model: layout }));
+
+        scrollAllIntoView();
+        scrollAllOutOfView();
+        // Hide empty hides the panel after an empty result arrives out of view.
+        act(() => item.setState({ isHidden: true }));
+        ran.mockClear();
+
+        await act(async () => $data.runQueries());
+        expect(ran).toHaveBeenCalledTimes(1);
+        ran.mockRestore();
     });
 });

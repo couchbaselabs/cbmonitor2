@@ -42,26 +42,49 @@ export class LazyPanel extends SceneObjectBase<LazyPanelState> {
  * as the item is active. A hidden SceneFlexItem unmounts its body, and the
  * panel's data with it; a panel hidden for having no data would otherwise
  * stop following the time range and never show again.
+ *
+ * While the item is hidden, the data also runs its queries without waiting
+ * for the panel to be in view. A panel scrolled out of view defers its
+ * queries until it is back in view, and a hidden panel never comes back
+ * into view.
  */
 export function keepDataActiveOnceSeen(lazy: LazyPanel) {
-    return () => {
+    return (item: SceneObject) => {
+        const data = () => lazy.state.body.state.$data;
+        const isHidden = () => Boolean((item.state as { isHidden?: boolean }).isHidden);
+
         let release: (() => void) | undefined;
         const hold = () => {
-            const data = lazy.state.body.state.$data;
-            if (!release && data) {
-                release = data.activate();
+            const $data = data();
+            if (!release && $data) {
+                release = $data.activate();
             }
         };
         if (lazy.state.seen) {
             hold();
         }
-        const sub = lazy.subscribeToState((state) => {
+        const seenSub = lazy.subscribeToState((state) => {
             if (state.seen) {
                 hold();
             }
         });
+
+        let bypassing = false;
+        const followHidden = () => {
+            if (isHidden() !== bypassing) {
+                bypassing = isHidden();
+                data()?.bypassIsInViewChanged?.(bypassing);
+            }
+        };
+        followHidden();
+        const hiddenSub = item.subscribeToState(followHidden);
+
         return () => {
-            sub.unsubscribe();
+            seenSub.unsubscribe();
+            hiddenSub.unsubscribe();
+            if (bypassing) {
+                data()?.bypassIsInViewChanged?.(false);
+            }
             release?.();
         };
     };
