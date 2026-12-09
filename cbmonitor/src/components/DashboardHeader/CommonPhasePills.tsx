@@ -1,37 +1,29 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { css, cx } from '@emotion/css';
 import { GrafanaTheme2 } from '@grafana/data';
 import { useStyles2 } from '@grafana/ui';
+import type { CommonPhase } from '../../services/snapshotLoader';
 
 interface CommonPhasePillsProps {
-    commonPhases: string[];
-    onSelectCommonPhase: (label: string) => void;
+    commonPhases: CommonPhase[];
+    /** Key of the selected phase, or null for the full range. */
+    activePhase: string | null;
+    onSelectCommonPhase: (key: string) => void;
     onSelectFullRange: () => void;
     disabled?: boolean;
     disabledTooltip?: string;
 }
 
-const normalize = (label: string) => label.trim().toLowerCase();
-
 export function CommonPhasePills({
     commonPhases,
+    activePhase,
     onSelectCommonPhase,
     onSelectFullRange,
     disabled = false,
     disabledTooltip,
 }: CommonPhasePillsProps) {
     const styles = useStyles2(getStyles);
-    const [active, setActive] = useState<string | null>(null);
-    const [wasDisabled, setWasDisabled] = useState(disabled);
-
-    // Disabling clears the selection.
-    if (disabled !== wasDisabled) {
-        setWasDisabled(disabled);
-        if (disabled) {
-            setActive(null);
-        }
-    }
-
+    const active = disabled ? null : activePhase;
     const noneActive = active === null;
 
     return (
@@ -48,7 +40,6 @@ export function CommonPhasePills({
                             return;
                         }
                         if (!noneActive) {
-                            setActive(null);
                             onSelectFullRange();
                         }
                     }}
@@ -59,12 +50,11 @@ export function CommonPhasePills({
                 {commonPhases.length === 0 ? (
                     <span className={styles.empty}>No common phases</span>
                 ) : (
-                    commonPhases.map((label) => {
-                        const normalized = normalize(label);
-                        const isActive = active === normalized;
+                    commonPhases.map(({ key, label }) => {
+                        const isActive = active === key;
                         return (
                             <button
-                                key={label}
+                                key={key}
                                 type="button"
                                 className={cx(styles.pill, isActive && styles.pillActive, disabled && styles.pillDisabled)}
                                 disabled={disabled}
@@ -73,14 +63,11 @@ export function CommonPhasePills({
                                     if (disabled) {
                                         return;
                                     }
-                                    setActive((prev) => {
-                                        if (prev === normalized) {
-                                            onSelectFullRange();
-                                            return null;
-                                        }
-                                        onSelectCommonPhase(normalized);
-                                        return normalized;
-                                    });
+                                    if (isActive) {
+                                        onSelectFullRange();
+                                    } else {
+                                        onSelectCommonPhase(key);
+                                    }
                                 }}
                                 aria-pressed={isActive}
                             >
