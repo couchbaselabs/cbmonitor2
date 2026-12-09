@@ -7,7 +7,7 @@ import { layoutService } from "services/layoutService";
 import { NoUrlSyncTimeRange } from "./timeRange";
 import { overlapQueryCacheService } from "../services/overlapQueryCache";
 import { OVERLAP_X_FIELD, overlapTransform } from "./overlapFrames";
-import { LazyPanel } from "./lazyPanel";
+import { LazyPanel, keepDataActiveOnceSeen } from "./lazyPanel";
 
 let panelIdCounter = 0;
 const DEFAULT_OVERLAP_END_TIME_SECONDS = 3 * 60 * 60;
@@ -171,13 +171,15 @@ export function createOverlapMetricPanel(
 
     // Check if we should hide this panel when empty
     const shouldHideWhenEmpty = layoutService.getHideEmptyPanels();
+    const lazyPanel = new LazyPanel({ body: panel });
     const flexItem = new SceneFlexItem({
         key: panelId,
         $timeRange: timeRange,
         height: options.height ?? 400,
         width: panelWidth,
         minWidth: panelWidth === '100%' ? '100%' : '45%',
-        body: new LazyPanel({ body: panel }),
+        body: lazyPanel,
+        $behaviors: [keepDataActiveOnceSeen(lazyPanel)],
         isHidden: false, // Start visible, will hide if no data
     });
 
