@@ -249,9 +249,9 @@ comparisonPage.addActivationHandler(() => {
     if (previousLayout !== 'rows') {
         layoutService.setLayout('rows');
     }
-    // Track currently loaded snapshot IDs to avoid reloading
+    // The snapshot IDs loaded or loading, to avoid reloading. Empty when the
+    // input page or an error is shown, so the next comparison URL loads.
     let currentLoadedSnapshotIds: string[] = [];
-    let currentSnapshotSignature = '';
     // The comparison on screen, kept so a URL that changes only the view or
     // phase is applied without refetching the snapshots.
     let loaded: LoadedComparison | null = null;
@@ -373,7 +373,6 @@ comparisonPage.addActivationHandler(() => {
             try {
                 // Update currently loaded snapshots
                 currentLoadedSnapshotIds = snapshotIds;
-                currentSnapshotSignature = snapshotIds.join('|');
                 loaded = null;
 
                 // Invalidate cached scenes when snapshot set changes
@@ -444,7 +443,7 @@ comparisonPage.addActivationHandler(() => {
             return;
         }
         const nextSignature = distinctSnapshotIds(getSnapshotIdsFromParams()).join('|');
-        if (nextSignature !== currentSnapshotSignature) {
+        if (nextSignature !== currentLoadedSnapshotIds.join('|')) {
             loadSnapshotsFromUrl();
             return;
         }
