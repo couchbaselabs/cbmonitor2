@@ -12,6 +12,11 @@ describe('phaseOccurrences', () => {
         expect(got.map((o) => o.label)).toEqual(['load', 'Access', 'access#2', 'access#3']);
     });
 
+    it('keeps a literal # in a label apart from the occurrence suffix', () => {
+        const got = phaseOccurrences([phase('access', 0), phase('access', 1), phase('access#2', 2)]);
+        expect(got.map((o) => o.key)).toEqual(['access', 'access#2', 'access##2']);
+    });
+
     it('skips unlabelled phases and tolerates missing phases', () => {
         expect(phaseOccurrences([phase(' ', 0), phase('load', 1)]).map((o) => o.key)).toEqual(['load']);
         expect(phaseOccurrences(undefined)).toEqual([]);
@@ -29,6 +34,12 @@ describe('findCommonPhases', () => {
         ]);
     });
 
+    it('does not match a repeated occurrence against a label containing #', () => {
+        const a = [phase('access', 0), phase('access', 1)];
+        const b = [phase('access', 0), phase('access#2', 1)];
+        expect(findCommonPhases([a, b])).toEqual([{ key: 'access', label: 'access' }]);
+    });
+
     it('is empty without snapshots or without shared phases', () => {
         expect(findCommonPhases([])).toEqual([]);
         expect(findCommonPhases([[phase('load', 0)], [phase('access', 0)]])).toEqual([]);
@@ -41,6 +52,12 @@ describe('findPhaseByKey', () => {
     it('finds the matching occurrence, not the first phase with the label', () => {
         expect(findPhaseByKey(phases, 'access#2')).toBe(phases[2]);
         expect(findPhaseByKey(phases, 'access')).toBe(phases[0]);
+    });
+
+    it('finds a phase whose label contains #', () => {
+        const withHash = [phase('access', 0), phase('access#2', 1)];
+        expect(findPhaseByKey(withHash, 'access##2')).toBe(withHash[1]);
+        expect(findPhaseByKey(withHash, 'access#2')).toBeUndefined();
     });
 
     it('matches the key case-insensitively', () => {
