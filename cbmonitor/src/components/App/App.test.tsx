@@ -127,6 +127,19 @@ describe('Components/App', () => {
     expect(reloadForDatasource).not.toHaveBeenCalled();
   });
 
+  // Reconciliation succeeds without creating the datasource when the app
+  // configuration turns it off, so reloading could not bring it.
+  test('reports a turned-off datasource without reloading', async () => {
+    withoutProm();
+    backendSrv.get.mockResolvedValue({ ...reconcile('ok'), prometheusAvailable: false });
+
+    renderApp();
+
+    await waitFor(() => expect(screen.getByText(/missing required datasource/i)).toBeInTheDocument());
+    expect(screen.getByText(/turned off in the app configuration/i)).toBeInTheDocument();
+    expect(reloadForDatasource).not.toHaveBeenCalled();
+  });
+
   test('does not reload again when a reload just failed to bring the datasource', async () => {
     withoutProm();
     sessionStorage.setItem('cbmonitor:datasource-reload', String(Date.now()));

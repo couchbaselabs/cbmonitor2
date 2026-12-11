@@ -20,6 +20,12 @@ describe('datasourceBootstrap', () => {
     expect(backendSrv.get).toHaveBeenCalledTimes(2);
   });
 
+  test('reports whether the Prometheus datasource is turned on', async () => {
+    backendSrv.get.mockResolvedValue({ reconciliation: { status: 'ok' }, prometheusAvailable: false });
+
+    await expect(awaitReconcile(1, 100)).resolves.toEqual({ status: 'ok', lastError: undefined, prometheusAvailable: false });
+  });
+
   test('gives up with the last state when reconciliation never finishes', async () => {
     backendSrv.get.mockResolvedValue({ reconciliation: { status: 'pending' } });
 

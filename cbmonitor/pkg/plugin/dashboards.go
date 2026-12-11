@@ -277,7 +277,7 @@ func (r *DashboardReconciler) ensureFolder(ctx context.Context, title string) (s
 		return uid, nil
 	}
 	if createResp.StatusCode == http.StatusForbidden {
-		return "", fmt.Errorf("forbidden (403) on POST /api/folders — check plugin iam.permissions includes folders:create: %s", readBodySnippet(createResp.Body))
+		return "", fmt.Errorf("forbidden (403) on POST /api/folders — check plugin iam.permissions grants folders:create on folders:uid:general: %s", readBodySnippet(createResp.Body))
 	}
 	return "", fmt.Errorf("create folder status %d: %s", createResp.StatusCode, readBodySnippet(createResp.Body))
 }
