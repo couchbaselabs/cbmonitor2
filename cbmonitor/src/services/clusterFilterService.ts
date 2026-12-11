@@ -1,3 +1,6 @@
+import type { Cluster } from '../types/snapshot';
+import { ClusterSelector, clusterSelector } from '../utils/clusterFilter';
+
 type ClusterFilterChangeListener = (clusterId: string | null) => void;
 
 /**
@@ -7,6 +10,7 @@ type ClusterFilterChangeListener = (clusterId: string | null) => void;
  */
 class ClusterFilterService {
     private currentCluster: string | null = null;
+    private clusters: Cluster[] = [];
     private listeners: Set<ClusterFilterChangeListener> = new Set();
 
     /**
@@ -26,6 +30,23 @@ class ClusterFilterService {
             this.currentCluster = clusterId;
             this.notifyListeners();
         }
+    }
+
+    /**
+     * Set the clusters of the loaded snapshot, from its metadata. They give
+     * the selected cluster's name to filter by.
+     */
+    setClusters(clusters: Cluster[] | undefined): void {
+        this.clusters = Array.isArray(clusters) ? clusters : [];
+    }
+
+    /**
+     * The label matcher for the current cluster filter: by name where the
+     * snapshot's metadata names the cluster unambiguously, else by UUID.
+     * @returns The matcher, or null for all clusters.
+     */
+    getCurrentSelector(): ClusterSelector | null {
+        return this.currentCluster ? clusterSelector(this.currentCluster, this.clusters) : null;
     }
 
     /**

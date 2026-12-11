@@ -152,6 +152,7 @@ snapshotViewPage.addActivationHandler(() => {
 
         const loaded = await loadSnapshot(snapshotId);
         const { metadata } = loaded;
+        clusterFilterService.setClusters(metadata.clusters);
 
         // Pre-resolve each custom-panels regex (if any) so the
         // synchronous page builder finds the metric lists in cache. A
