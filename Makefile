@@ -103,6 +103,9 @@ test-plugin:
 
 # Vet the Go modules, then typecheck and lint the plugin frontend
 lint:
+	@echo "Checking Go formatting..."
+	@unformatted=$$(git ls-files '*.go' | xargs gofmt -l); \
+	if [ -n "$$unformatted" ]; then echo "gofmt -w needed on:"; echo "$$unformatted"; exit 1; fi
 	@echo "Vetting Go modules..."
 	@cd config-manager && CGO_ENABLED=0 go vet ./...
 	@cd datasource-gateway && CGO_ENABLED=0 go vet ./...

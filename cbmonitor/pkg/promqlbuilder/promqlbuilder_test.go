@@ -67,10 +67,10 @@ func TestBuildSelector(t *testing.T) {
 			want:       `kv_ops{job="snap\"1"}`,
 		},
 		{
-			name:    "missing metric is an error",
-			metric:  "",
+			name:       "missing metric is an error",
+			metric:     "",
 			snapshotID: "snap-1",
-			wantErr: true,
+			wantErr:    true,
 		},
 		{
 			name:       "missing snapshot is an error",

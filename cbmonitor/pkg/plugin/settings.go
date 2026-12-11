@@ -36,8 +36,8 @@ type SnapshotsSettings struct {
 }
 
 type CouchbaseDatasourceSettings struct {
-	Enabled bool   `json:"enabled"`
-	Bucket  string `json:"bucket"`
+	Enabled    bool   `json:"enabled"`
+	Bucket     string `json:"bucket"`
 	Scope      string `json:"scope"`
 	Collection string `json:"collection"`
 }

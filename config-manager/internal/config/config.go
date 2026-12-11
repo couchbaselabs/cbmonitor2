@@ -24,16 +24,16 @@ type Config struct {
 		Level string `yaml:"level"`
 	} `yaml:"logging"`
 	Manager struct {
-		Interval     time.Duration  `yaml:"interval"`
-		MinInterval  time.Duration  `yaml:"min_interval"`
-		StaleThreshold time.Duration   `yaml:"stale_threshold"`
+		Interval       time.Duration `yaml:"interval"`
+		MinInterval    time.Duration `yaml:"min_interval"`
+		StaleThreshold time.Duration `yaml:"stale_threshold"`
 	} `yaml:"manager"`
 	Metadata struct {
-		Host        string `yaml:"host"`
-		Username    string `yaml:"username"`
-		Password    string `yaml:"password"`
-		Bucket      string `yaml:"bucket"`
-		Timeout     time.Duration `yaml:"timeout"`
+		Host     string        `yaml:"host"`
+		Username string        `yaml:"username"`
+		Password string        `yaml:"password"`
+		Bucket   string        `yaml:"bucket"`
+		Timeout  time.Duration `yaml:"timeout"`
 	} `yaml:"metadata"`
 }
 
@@ -176,14 +176,14 @@ func fieldByYAMLName(structVal reflect.Value, name string) reflect.Value {
 
 // setFieldValue sets a field value with proper type conversion
 func setFieldValue(field reflect.Value, value string) error {
-	 if field.Type() == reflect.TypeOf(time.Duration(0)) {
-        dur, err := time.ParseDuration(value)
-        if err != nil {
-            return fmt.Errorf("invalid duration value: %s", value)
-        }
-        field.Set(reflect.ValueOf(dur))
-        return nil
-    }
+	if field.Type() == reflect.TypeOf(time.Duration(0)) {
+		dur, err := time.ParseDuration(value)
+		if err != nil {
+			return fmt.Errorf("invalid duration value: %s", value)
+		}
+		field.Set(reflect.ValueOf(dur))
+		return nil
+	}
 	switch field.Kind() {
 	case reflect.String:
 		field.SetString(value)
