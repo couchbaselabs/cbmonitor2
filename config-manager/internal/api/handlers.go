@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -191,14 +192,7 @@ var testHookAfterMetadataLookup func()
 
 func (h *Handler) decodeSnapshotRequest(w http.ResponseWriter, r *http.Request) (*models.SnapshotRequest, bool) {
 	var req models.SnapshotRequest
-	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			http.Error(w, "Payload too large", http.StatusRequestEntityTooLarge)
-			return nil, false
-		}
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
+	if !decodeBody(w, r, &req, "Invalid request body") {
 		return nil, false
 	}
 	if err := h.validateSnapshotRequest(&req); err != nil {
@@ -465,6 +459,27 @@ func (h *Handler) DeleteSnapshotRequest(w http.ResponseWriter, r *http.Request, 
 // phase label and a services list, a few hundred bytes.
 const maxRequestBody = 1 << 20
 
+// decodeBody decodes a JSON request body of at most maxRequestBody bytes into v.
+// The body is read to the end, so bytes after the JSON value count toward the limit.
+// 413 for an oversized body, or 400 with invalidMsg, and returns false.
+func decodeBody(w http.ResponseWriter, r *http.Request, v any, invalidMsg string) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
+	err := json.NewDecoder(r.Body).Decode(v)
+	if err == nil {
+		_, err = io.Copy(io.Discard, r.Body)
+	}
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "Payload too large", http.StatusRequestEntityTooLarge)
+		} else {
+			http.Error(w, invalidMsg, http.StatusBadRequest)
+		}
+		return false
+	}
+	return true
+}
+
 // PatchSnapshotRequest refreshes a snapshot's keepalive and records any phase
 // or services update. The keepalive never depends on the metadata store. A
 // snapshot the sweep expired less than the hold period ago is restored.
@@ -474,17 +489,8 @@ func (h *Handler) PatchSnapshotRequest(w http.ResponseWriter, r *http.Request, s
 		Mode     string   `json:"mode,omitempty"`
 		Services []string `json:"services,omitempty"`
 	}
-	if r.ContentLength != 0 {
-		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-			var tooLarge *http.MaxBytesError
-			if errors.As(err, &tooLarge) {
-				http.Error(w, "Payload too large", http.StatusRequestEntityTooLarge)
-				return
-			}
-			http.Error(w, "Invalid payload request", http.StatusBadRequest)
-			return
-		}
+	if r.ContentLength != 0 && !decodeBody(w, r, &payload, "Invalid payload request") {
+		return
 	}
 
 	now := time.Now()

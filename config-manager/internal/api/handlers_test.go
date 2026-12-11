@@ -456,6 +456,34 @@ func TestCreateRejectsAnOversizedBody(t *testing.T) {
 	assertNoScrapeFiles(t, h.dir)
 }
 
+// A valid body padded past the limit is refused too: the limit covers the
+// whole body, not only the JSON value at its start.
+func TestRejectsAValidBodyPaddedPastTheLimit(t *testing.T) {
+	h := newHarness(t)
+	cluster := newFakeCluster(t)
+	host, port := cluster.hostPort(t)
+	create, err := json.Marshal(snapshotRequest(host, port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	padding := strings.Repeat(" ", maxRequestBody)
+
+	for _, c := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/snapshot"},
+		{http.MethodPut, "/api/v1/snapshot/padded"},
+	} {
+		if rec := h.do(c.method, c.path, string(create)+padding); rec.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("%s: status %d, want 413", c.method, rec.Code)
+		}
+	}
+	assertNoScrapeFiles(t, h.dir)
+
+	id := h.create(cluster)
+	if rec := h.do(http.MethodPatch, "/api/v1/snapshot/"+id, `{"phase":"load","mode":"start"}`+padding); rec.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("PATCH: status %d, want 413", rec.Code)
+	}
+}
+
 func TestUnknownSnapshotIs404(t *testing.T) {
 	h := newHarness(t)
 	for _, method := range []string{http.MethodPatch, http.MethodDelete, http.MethodGet} {
