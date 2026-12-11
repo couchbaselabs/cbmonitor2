@@ -3,18 +3,20 @@
 # Default target: Build all services
 build: build-cm build-gateway
 
+# Version and commit stamped into the config-manager and datasource-gateway
+# binaries. VERSION is the release version kept in cbmonitor/package.json. The
+# Docker builds pass GIT_COMMIT, since their context has no .git.
+VERSION ?= $(shell sed -n 's/^  "version": *"\([^"]*\)".*/\1/p' cbmonitor/package.json)
+GIT_COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+
 # Build the config-manager service
 # CGO_ENABLED=0 matches the release workflow and the Docker images, so a local
 # binary is the same artifact and the build needs no working C toolchain.
 build-cm:
-	@echo "Building config-manager service..."
-	@cd config-manager && CGO_ENABLED=0 go build -o ../bin/config-manager .
-
-# Version and commit stamped into the datasource-gateway binary. VERSION is the
-# release version kept in cbmonitor/package.json. The Docker build passes
-# GIT_COMMIT, since its context has no .git.
-VERSION ?= $(shell sed -n 's/^  "version": *"\([^"]*\)".*/\1/p' cbmonitor/package.json)
-GIT_COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+	@echo "Building config-manager service $(VERSION) ($(GIT_COMMIT))..."
+	@cd config-manager && CGO_ENABLED=0 go build \
+		-ldflags "-X main.version=$(VERSION) -X main.revision=$(GIT_COMMIT)" \
+		-o ../bin/config-manager .
 
 # Build the datasource-gateway service
 build-gateway:
@@ -26,12 +28,12 @@ build-gateway:
 # Build the datasource-gateway service docker image (standalone compose project)
 build-gateway-docker: build-gateway
 	@echo "Building datasource-gateway service docker image..."
-	@docker compose -f deployments/docker/compose.datasource-gateway.yml up --build -d
+	@GIT_COMMIT=$(GIT_COMMIT) docker compose -f deployments/docker/compose.datasource-gateway.yml up --build -d
 
 # Build the config-manager service docker image
 build-cm-docker: build-cm
 	@echo "Building config-manager service docker image..."
-	@cd deployments/docker && docker compose up --build -d
+	@cd deployments/docker && GIT_COMMIT=$(GIT_COMMIT) docker compose up --build -d
 
 # Build the grafana-app plugin
 build-plugin:

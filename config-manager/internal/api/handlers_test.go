@@ -431,9 +431,56 @@ func TestPatchSnapshotWithoutBodyIsAKeepalive(t *testing.T) {
 func TestPatchRejectsAnOversizedBody(t *testing.T) {
 	h := newHarness(t)
 	id := h.create(newFakeCluster(t))
-	body := `{"phase":"` + strings.Repeat("x", maxPatchBody) + `","mode":"start"}`
+	body := `{"phase":"` + strings.Repeat("x", maxRequestBody) + `","mode":"start"}`
 	if rec := h.do(http.MethodPatch, "/api/v1/snapshot/"+id, body); rec.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("status %d, want 413", rec.Code)
+	}
+}
+
+// A create body over the limit is refused before it is read into memory, and
+// creates nothing.
+func TestCreateRejectsAnOversizedBody(t *testing.T) {
+	h := newHarness(t)
+	host, port := newFakeCluster(t).hostPort(t)
+	req := snapshotRequest(host, port)
+	req["label"] = strings.Repeat("x", maxRequestBody)
+
+	for _, c := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/snapshot"},
+		{http.MethodPut, "/api/v1/snapshot/oversized"},
+	} {
+		if rec := h.do(c.method, c.path, req); rec.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("%s: status %d, want 413", c.method, rec.Code)
+		}
+	}
+	assertNoScrapeFiles(t, h.dir)
+}
+
+// A valid body padded past the limit is refused too: the limit covers the
+// whole body, not only the JSON value at its start.
+func TestRejectsAValidBodyPaddedPastTheLimit(t *testing.T) {
+	h := newHarness(t)
+	cluster := newFakeCluster(t)
+	host, port := cluster.hostPort(t)
+	create, err := json.Marshal(snapshotRequest(host, port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	padding := strings.Repeat(" ", maxRequestBody)
+
+	for _, c := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/snapshot"},
+		{http.MethodPut, "/api/v1/snapshot/padded"},
+	} {
+		if rec := h.do(c.method, c.path, string(create)+padding); rec.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("%s: status %d, want 413", c.method, rec.Code)
+		}
+	}
+	assertNoScrapeFiles(t, h.dir)
+
+	id := h.create(cluster)
+	if rec := h.do(http.MethodPatch, "/api/v1/snapshot/"+id, `{"phase":"load","mode":"start"}`+padding); rec.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("PATCH: status %d, want 413", rec.Code)
 	}
 }
 

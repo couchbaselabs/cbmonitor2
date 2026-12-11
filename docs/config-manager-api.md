@@ -10,6 +10,7 @@ The Config Manager service provides an API for creating and managing configurati
 - [Update Snapshot](#update-snapshot)
 - [Delete Snapshot](#delete-snapshot)
 - [Health](#health)
+- [Monitoring](#monitoring)
 - [Error Responses](#error-responses)
 
 ---
@@ -371,6 +372,34 @@ Reports whether config-manager can do its job. Unlike the API routes it is not u
 
 ---
 
+## Monitoring
+
+### GET /metrics
+
+Serves Prometheus metrics on config-manager's own port, alongside the Go runtime and process collectors. Like `/health`, it is not under `/api/v1`. No label carries a snapshot ID.
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `config_manager_build_info` | `version`, `revision` | 1 for the running build. |
+| `config_manager_up` | | 1 once the service is serving. |
+| `config_manager_start_time_seconds` | | Unix time the service started. |
+| `config_manager_http_requests_total` | `route`, `method`, `code` | API requests. `route` is `snapshot` (POST), `snapshot_id` (PUT, GET, PATCH, DELETE by ID) or `health`. |
+| `config_manager_http_request_duration_seconds` | `route`, `method` | API request latency. |
+| `config_manager_active_snapshots` | | Snapshots being scraped, as of the last sweep. |
+| `config_manager_snapshots_created_total` | | Snapshots created by POST, or by a PUT that answered 201. |
+| `config_manager_snapshots_patched_total` | | Successful PATCH requests (keepalives, phases, services). |
+| `config_manager_snapshots_deleted_total` | | Snapshots deleted through the API. |
+| `config_manager_snapshots_expired_total` | | Snapshots the sweep stopped scraping because their keepalives lapsed. |
+| `config_manager_snapshots_restored_total` | | Expired snapshots scraped again after a late keepalive or a re-registration. |
+| `config_manager_manager_loop_last_run_timestamp_seconds` | | Unix time of the sweep's last success. Alert when it stops advancing: nothing else stops scraping for a client that died. |
+| `config_manager_manager_loop_failures_total` | | Sweeps that failed and were retried. |
+| `config_manager_metadata_collection_failures_total` | | Hosts whose cluster details could not be collected for a new snapshot. |
+| `config_manager_metadata_writes_queued_total` | | Metadata writes queued because the store could not take them (see [Queued metadata writes](#queued-metadata-writes-202-accepted)). |
+| `config_manager_metadata_writes_dropped_total` | | Metadata writes lost: dropped after 24 hours of retries, or not queued because the queue file could not be written. |
+| `config_manager_pending_metadata_writes` | | Metadata writes queued now. |
+
+---
+
 ## Error Responses
 
 All endpoints return errors in a consistent format. Error messages are returned as plain text in the response body.
@@ -391,7 +420,10 @@ Missing snapshot ID
 2. **Not Found (404 Not Found):**
    - Snapshot ID does not exist
 
-3. **Server Errors (500 Internal Server Error):**
+3. **Payload Too Large (413):**
+   - A POST, PUT or PATCH body over 1 MiB. A registration is a few kilobytes even for a large cluster.
+
+4. **Server Errors (500 Internal Server Error):**
    - Failed to save, refresh or remove a scrape configuration
 
 A metadata store that is slow or unavailable does not produce a 500; see below.

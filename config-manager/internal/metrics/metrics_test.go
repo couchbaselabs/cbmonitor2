@@ -3,8 +3,10 @@ package metrics
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
@@ -39,5 +41,17 @@ func TestInstrumentBoundsTheMethodLabel(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("BREW", "/", nil))
 	if got := testutil.ToFloat64(HTTPRequests.WithLabelValues("test_methods", "other", "200")); got != 1 {
 		t.Errorf("unknown method counted as %v under \"other\", want 1", got)
+	}
+}
+
+func TestBuildInfoCarriesVersionAndRevision(t *testing.T) {
+	RegisterBuildInfo("2.0.1", "abc1234")
+	const want = `
+# HELP config_manager_build_info 1, labelled with the running build's version and revision.
+# TYPE config_manager_build_info gauge
+config_manager_build_info{revision="abc1234",version="2.0.1"} 1
+`
+	if err := testutil.GatherAndCompare(prometheus.DefaultGatherer, strings.NewReader(want), "config_manager_build_info"); err != nil {
+		t.Error(err)
 	}
 }
