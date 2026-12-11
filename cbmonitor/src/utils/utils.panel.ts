@@ -5,6 +5,7 @@ import { PanelBuilders, SceneDataTransformer, SceneFlexItem, SceneQueryRunner, S
 import { TooltipDisplayMode, LegendDisplayMode } from '@grafana/schema';
 import { layoutService } from '../services/layoutService';
 import { clusterFilterService } from '../services/clusterFilterService';
+import { injectClusterFilter } from './clusterFilter';
 import { instanceFilterService } from '../services/instanceFilterService';
 import { PROM_DATASOURCE_REF } from '../constants';
 import { ROUTES, prefixRoute } from './utils.routing';
@@ -73,33 +74,6 @@ type PanelOptions = {
     width?: string | number;
     height?: number;
 };
-
-/**
- * Inject cluster filter into a PromQL expression.
- * Adds `cluster_uuid="<id>"` label selector to metric selectors that already have labels.
- *
- * @param expr - The PromQL expression
- * @param clusterId - The cluster ID to filter by
- * @returns The modified PromQL expression with cluster filter
- */
-export function injectClusterFilter(expr: string, clusterId: string): string {
-    // Only inject into metric selectors that already have a label block {....}
-    // This avoids matching PromQL keywords like sum, by, rate, instance, etc.
-    // Match: metric_name{labels...} and inject cluster_uuid before closing brace
-    return expr.replace(/(\w+)\{([^}]*)\}/g, (_match, metric, labels) => {
-        // Skip SGW metrics - they don't have cluster_uuid labels
-        if (metric.startsWith('sgw_')) {
-            return `${metric}{${labels}}`;
-        }
-        // Skip if cluster_uuid is already present
-        if (labels.includes('cluster_uuid=')) {
-            return `${metric}{${labels}}`;
-        }
-        // Inject cluster_uuid into the label set
-        const separator = labels.trim() ? ', ' : '';
-        return `${metric}{${labels}${separator}cluster_uuid="${clusterId}"}`;
-    });
-}
 
 /**
  * Inject (or override) an `instance="<value>"` label selector on every metric
@@ -172,7 +146,7 @@ export function createMetricPanel(
     let queryRunner: SceneQueryRunner;
 
     // Get current filter state
-    const clusterFilter = clusterFilterService.getCurrentCluster();
+    const clusterFilter = clusterFilterService.getCurrentSelector();
     const instanceFilter = instanceFilterService.getCurrentInstance();
 
     // Apply active filters in order: cluster first, then instance (so the node
@@ -198,7 +172,7 @@ export function createMetricPanel(
     try {
         const descriptionMd = [
             `**Metric:** ${metricName} \n`,
-            clusterFilter ? `**Cluster:** ${clusterFilter} \n` : '',
+            clusterFilter ? `**Cluster:** ${clusterFilter.value} \n` : '',
             instanceFilter ? `**Instance:** ${instanceFilter} \n` : '',
             '',
             '**Query:**',

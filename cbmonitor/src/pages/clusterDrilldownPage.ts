@@ -84,6 +84,7 @@ function buildClusterDrilldownPage(snapshotId: string, clusterUid: string, paren
         if (cancelled) {
           return;
         }
+        clusterFilterService.setClusters(metadata.clusters);
 
         // Resolve a human-friendly cluster name from metadata; fall back to uid.
         const cluster = metadata.clusters?.find(c => c.uid === clusterUid);

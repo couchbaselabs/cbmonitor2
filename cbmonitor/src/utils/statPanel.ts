@@ -2,7 +2,8 @@ import { PanelBuilders, SceneFlexItem, SceneQueryRunner } from '@grafana/scenes'
 import { BigValueColorMode, BigValueGraphMode } from '@grafana/schema';
 import { clusterFilterService } from '../services/clusterFilterService';
 import { instanceFilterService } from '../services/instanceFilterService';
-import { injectClusterFilter, injectInstanceFilter } from './utils.panel';
+import { injectInstanceFilter } from './utils.panel';
+import { injectClusterFilter } from './clusterFilter';
 import { PROM_DATASOURCE_REF } from '../constants';
 
 export interface StatPanelOptions {
@@ -30,7 +31,7 @@ export function createStatPanel(
     title: string,
     options: StatPanelOptions
 ): SceneFlexItem {
-    const cluster = clusterFilterService.getCurrentCluster();
+    const cluster = clusterFilterService.getCurrentSelector();
     const instance = instanceFilterService.getCurrentInstance();
     let expr = options.expr;
     if (cluster) {

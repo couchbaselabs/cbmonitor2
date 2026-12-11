@@ -2,10 +2,11 @@ import { SceneQueryRunner } from '@grafana/scenes';
 import { clusterFilterService } from './clusterFilterService';
 import { instanceFilterService } from './instanceFilterService';
 import { PROM_DATASOURCE_REF } from '../constants';
-import { injectClusterFilter, injectInstanceFilter } from '../utils/utils.panel';
+import { injectInstanceFilter } from '../utils/utils.panel';
+import { injectClusterFilter } from '../utils/clusterFilter';
 
 export function getInstancesFromMetricRunner(snapshotId: string, metricName = 'sys_cpu_utilization_rate'): SceneQueryRunner {
-  const clusterFilter = clusterFilterService.getCurrentCluster();
+  const clusterFilter = clusterFilterService.getCurrentSelector();
   const instanceFilter = instanceFilterService.getCurrentInstance();
 
   // Discover instances via PromQL, applying active filters so the query only
