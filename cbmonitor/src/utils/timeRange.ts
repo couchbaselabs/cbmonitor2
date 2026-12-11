@@ -2,6 +2,7 @@ import { SceneTimeRange, SceneObjectUrlValues } from '@grafana/scenes';
 import { dateTime, TimeOption } from '@grafana/data';
 import { Phase, SnapshotMetadata } from '../types/snapshot';
 import { LoadedSnapshot } from '../services/snapshotLoader';
+import { findPhaseByKey } from './phaseKeys';
 
 /**
  * A custom SceneTimeRange that doesn't sync its state to the URL.
@@ -68,28 +69,23 @@ export function buildQuickRanges(metadata: SnapshotMetadata): TimeOption[] {
 }
 
 /**
- * Synchronize multiple time ranges to a specific phase label.
+ * Synchronize multiple time ranges to the same phase occurrence in each snapshot.
  * Useful for comparison views where you want all snapshots to show the same phase.
  *
  * @param timeRanges - Array of time range objects to synchronize
  * @param snapshots - Array of loaded snapshots containing phase metadata
- * @param phaseLabel - Label of the phase to sync to
+ * @param phaseKey - Occurrence key of the phase (`access`, `access#2`, see phaseKeys)
  *
  * @example
- * syncTimeRangesToPhase(timeRanges, snapshots, 'Steady State');
+ * syncTimeRangesToPhase(timeRanges, snapshots, 'access#2');
  */
 export function syncTimeRangesToPhase(
     timeRanges: SceneTimeRange[],
     snapshots: LoadedSnapshot[],
-    phaseLabel: string
+    phaseKey: string
 ): void {
-    const target = phaseLabel.trim().toLowerCase();
     timeRanges.forEach((tr, idx) => {
-        const meta = snapshots[idx].metadata;
-        const phases = Array.isArray(meta.phases) ? meta.phases : [];
-        const match = phases.find((p: Phase) =>
-            typeof p?.label === 'string' && p.label.trim().toLowerCase() === target
-        );
+        const match = findPhaseByKey(snapshots[idx].metadata.phases, phaseKey);
         if (match && match.ts_start && match.ts_end) {
             tr.onTimeRangeChange({
                 from: dateTime(match.ts_start),

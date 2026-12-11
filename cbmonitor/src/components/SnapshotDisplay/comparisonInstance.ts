@@ -1,11 +1,10 @@
 import { SceneAppPage, EmbeddedScene, SceneFlexLayout, SceneFlexItem } from '@grafana/scenes';
-import { dateTime } from '@grafana/data';
 import { ROUTES, prefixRoute, ROUTE_PATHS, distinctSnapshotIds } from '../../utils/utils.routing';
 import { locationService } from '@grafana/runtime';
 import React from 'react';
 import { layoutService } from '../../services/layoutService';
 import { createNoUrlSyncTimeRange, syncTimeRangesToPhase, syncTimeRangesToFullRange, NoUrlSyncTimeRange } from '../../utils/timeRange';
-import { loadSnapshots, findCommonServicesInSnapshots, findCommonProductsInSnapshots, findCommonPhasesInSnapshots, formatSnapshotInfo, getMaxSnapshotDuration } from '../../services/snapshotLoader';
+import { loadSnapshots, findCommonServicesInSnapshots, findCommonProductsInSnapshots, findCommonPhasesInSnapshots, formatSnapshotInfo, getMaxSnapshotDuration, CommonPhase, LoadedSnapshot } from '../../services/snapshotLoader';
 import { sceneCacheService } from '../../services/sceneCache';
 import { buildServiceTabs } from '../../services/pageBuilder';
 import { StatusScene } from '../SceneComponents/StatusScene';
@@ -17,6 +16,8 @@ import { datasourceCapabilitiesService } from '../../services/datasourceCapabili
 
 // Global overlap mode (when true, hide columns and show placeholders)
 let overlapMode = false;
+// Key of the selected common phase, or null for the full range
+let comparePhase: string | null = null;
 function isOverlapModeEnabled() {
     return overlapMode;
 }
@@ -40,7 +41,31 @@ function invalidateComparisonTabs() {
 
 function setOverlapMode(value: boolean) {
     overlapMode = value;
+    writeCompareUrl({ view: value ? OVERLAP_VIEW : null });
     invalidateComparisonTabs();
+}
+
+function setComparePhase(key: string | null) {
+    comparePhase = key;
+    writeCompareUrl({ phase: key });
+}
+
+// The compare view and phase live in the URL, so a shared link opens the
+// same view: `view=overlap` (absent for side by side) and `phase=<key>`, the
+// phase's occurrence key (`access`, `access#2`, see utils/phaseKeys).
+const OVERLAP_VIEW = 'overlap';
+
+function writeCompareUrl(update: { view?: string | null; phase?: string | null }) {
+    const params = locationService.getSearchObject();
+    const changes: Record<string, string | null> = {};
+    for (const [name, value] of Object.entries(update)) {
+        if (value !== undefined && (params[name] ?? null) !== value) {
+            changes[name] = value;
+        }
+    }
+    if (Object.keys(changes).length > 0) {
+        locationService.partial(changes, true);
+    }
 }
 
 // React component that subscribes to overlap state and renders the unified
@@ -48,13 +73,16 @@ function setOverlapMode(value: boolean) {
 // the action row (overlap toggle + future actions + settings dropdown).
 interface CompareHeaderContainerProps {
     items: Array<{ id: string; meta: import('types/snapshot').SnapshotMetadata; title?: string }>;
-    commonPhases: string[];
-    onSelectCommonPhase: (label: string) => void;
+    commonPhases: CommonPhase[];
+    initialPhase: string | null;
+    onSelectCommonPhase: (key: string) => void;
     onSelectFullRange: () => void;
 }
 
 function CompareHeaderContainer(props: CompareHeaderContainerProps) {
+    const { onSelectCommonPhase, onSelectFullRange } = props;
     const [overlap, setOverlap] = React.useState(isOverlapModeEnabled());
+    const [activePhase, setActivePhase] = React.useState<string | null>(props.initialPhase);
     const [overlapAvailable, setOverlapAvailable] = React.useState(
         datasourceCapabilitiesService.isOverlapEnabled(),
     );
@@ -104,13 +132,28 @@ function CompareHeaderContainer(props: CompareHeaderContainerProps) {
         showHideEmptySection: true,
     }), []);
 
+    const selectPhase = React.useCallback((key: string) => {
+        onSelectCommonPhase(key);
+        setActivePhase(key);
+        setComparePhase(key);
+    }, [onSelectCommonPhase]);
+
+    const selectFullRange = React.useCallback(() => {
+        onSelectFullRange();
+        setActivePhase(null);
+        setComparePhase(null);
+    }, [onSelectFullRange]);
+
+    // Overlap aligns whole runs on their start, so turning it on returns the
+    // side-by-side ranges to the full snapshot and drops the phase.
     const onToggleOverlap = React.useCallback(() => {
-        setOverlap((prev) => {
-            const next = !prev;
-            setOverlapMode(next);
-            return next;
-        });
-    }, []);
+        const next = !overlap;
+        if (next) {
+            selectFullRange();
+        }
+        setOverlap(next);
+        setOverlapMode(next);
+    }, [overlap, selectFullRange]);
 
     const actions = [
         ...(overlapAvailable
@@ -121,8 +164,9 @@ function CompareHeaderContainer(props: CompareHeaderContainerProps) {
     return React.createElement(CompareDashboardHeader, {
         items: props.items,
         commonPhases: props.commonPhases,
-        onSelectCommonPhase: props.onSelectCommonPhase,
-        onSelectFullRange: props.onSelectFullRange,
+        activePhase,
+        onSelectCommonPhase: selectPhase,
+        onSelectFullRange: selectFullRange,
         overlapEnabled: overlap,
         settingsDropdown: compareSettingsDropdown,
         actions,
@@ -162,7 +206,7 @@ let lastComparisonContext: {
     snapshotIds: string[];
     commonServices: string[];
     commonProducts: string[];
-    commonPhases: string[];
+    commonPhases: CommonPhase[];
     overlapEndTimeSeconds: number;
 } | null = null;
 
@@ -170,6 +214,17 @@ let lastComparisonContext: {
 export function getComparisonContext() {
     return lastComparisonContext;
 }
+
+interface LoadedComparison {
+    snapshotIds: string[];
+    snapshots: LoadedSnapshot[];
+    commonServices: string[];
+    commonProducts: string[];
+    commonPhases: CommonPhase[];
+    overlapEndTimeSeconds: number;
+}
+
+const comparePath = prefixRoute(ROUTE_PATHS.compare());
 
 // Local non-URL-synced time ranges for snapshots
 let timeRanges: NoUrlSyncTimeRange[] = [];
@@ -194,9 +249,17 @@ comparisonPage.addActivationHandler(() => {
     if (previousLayout !== 'rows') {
         layoutService.setLayout('rows');
     }
-    // Track currently loaded snapshot IDs to avoid reloading
+    // The snapshot IDs loaded or loading, to avoid reloading. Empty when the
+    // input page or an error is shown, so the next comparison URL loads.
     let currentLoadedSnapshotIds: string[] = [];
-    let currentSnapshotSignature = '';
+    // The comparison on screen, kept so a URL that changes only the view or
+    // phase is applied without refetching the snapshots.
+    let loaded: LoadedComparison | null = null;
+    // Bumped by every load and on deactivation; a load that finds it changed
+    // is stale and leaves the page and the URL alone.
+    let loadGeneration = 0;
+    // Remounts the header, so it starts from the applied view and phase.
+    let headerRevision = 0;
 
     const getSnapshotIdsFromParams = (): string[] => {
         const params = locationService.getSearchObject();
@@ -211,6 +274,66 @@ comparisonPage.addActivationHandler(() => {
         return snapshotIds.filter((id) => typeof id === 'string');
     };
 
+    // The view and phase the URL asks for, limited to what the comparison
+    // supports: overlap needs the gateway, and a phase applies only side by
+    // side and only if every snapshot has it.
+    const requestedCompareState = (commonPhases: CommonPhase[]) => {
+        const params = locationService.getSearchObject();
+        const overlap = params.view === OVERLAP_VIEW && datasourceCapabilitiesService.isOverlapEnabled();
+        const requestedPhase = typeof params.phase === 'string' ? params.phase.trim().toLowerCase() : '';
+        const phase = !overlap && commonPhases.some((p) => p.key === requestedPhase) ? requestedPhase : null;
+        return { overlap, phase };
+    };
+
+    // Applies the URL's view and phase to the loaded comparison: the time
+    // ranges, the tabs and the header.
+    const applyCompareState = (comparison: LoadedComparison) => {
+        const { snapshotIds, snapshots, commonServices, commonProducts, commonPhases, overlapEndTimeSeconds } = comparison;
+        const { overlap, phase } = requestedCompareState(commonPhases);
+        overlapMode = overlap;
+        comparePhase = phase;
+        writeCompareUrl({ view: overlap ? OVERLAP_VIEW : null, phase });
+
+        syncTimeRangesToFullRange(timeRanges, snapshots);
+        if (phase) {
+            syncTimeRangesToPhase(timeRanges, snapshots, phase);
+        }
+
+        const tabs = buildServiceTabs({
+            snapshotIds,
+            services: commonServices,
+            mode: 'comparison',
+            routePrefix: ROUTES.Compare,
+            timeRanges,
+            overlapMode: overlap,
+            overlapEndTimeSeconds,
+            products: commonProducts,
+        });
+
+        const headerItems = snapshots.map((s, idx) => ({
+            id: s.id,
+            meta: s.snapshot.metadata,
+            title: `Snapshot ${String.fromCharCode(65 + idx)}`,
+        }));
+        headerRevision += 1;
+        comparisonPage.setState({
+            // Render the unified compare header (title list + common phase pills + actions)
+            renderTitle: () => React.createElement(CompareHeaderContainer, {
+                key: headerRevision,
+                items: headerItems,
+                commonPhases,
+                initialPhase: phase,
+                // Clicking a common phase sets all time ranges to that phase
+                onSelectCommonPhase: (key: string) => syncTimeRangesToPhase(timeRanges, snapshots, key),
+                onSelectFullRange: () => syncTimeRangesToFullRange(timeRanges, snapshots),
+            }),
+            // Clear controls to avoid duplicate pickers above tabs
+            controls: [],
+            tabs,
+            subTitle: '',
+        });
+    };
+
     // Function to load snapshots for comparison based on current URL
     const loadSnapshotsFromUrl = () => {
         const requestedIds = getSnapshotIdsFromParams();
@@ -221,6 +344,8 @@ comparisonPage.addActivationHandler(() => {
         // pre-fills the first input instead of starting from a blank form.
         // A link that names one snapshot several times says so.
         if (snapshotIds.length < 2 || snapshotIds.length > 6) {
+            loadGeneration += 1;
+            loaded = null;
             const repeated = snapshotIds.length === 1 && requestedIds.filter((id) => id.trim().length > 0).length > 1;
             showCompareInput(
                 repeated ? `Snapshot ${snapshotIds[0]} was given more than once. Enter at least 2 different snapshots to compare.` : undefined,
@@ -242,23 +367,36 @@ comparisonPage.addActivationHandler(() => {
         showStatusMessage(`Loading ${snapshotIds.length} snapshots...`, 'info');
 
         // Fetch snapshots data
+        const generation = ++loadGeneration;
+        const isStale = () => generation !== loadGeneration;
         const fetchSnapshots = async () => {
             try {
                 // Update currently loaded snapshots
                 currentLoadedSnapshotIds = snapshotIds;
-                currentSnapshotSignature = snapshotIds.join('|');
+                loaded = null;
 
                 // Invalidate cached scenes when snapshot set changes
                 sceneCacheService.clearAll();
 
-                // Fetch all snapshots using unified loader
+                // Fetch all snapshots using unified loader. The view comes from
+                // the URL and overlap needs the gateway, so wait for its
+                // capabilities (requested on activation) as well.
                 const snapshots = await loadSnapshots(snapshotIds);
+                await datasourceCapabilitiesService.load();
+                if (isStale()) {
+                    return;
+                }
 
                 // Find common services, products, and phases using utility functions
-                const commonServices = findCommonServicesInSnapshots(snapshots);
-                const commonProducts = findCommonProductsInSnapshots(snapshots);
-                const commonPhases = findCommonPhasesInSnapshots(snapshots);
-                const overlapEndTimeSeconds = Math.max(1, Math.floor(getMaxSnapshotDuration(snapshots.map((s) => s.metadata)) / 1000));
+                const comparison: LoadedComparison = {
+                    snapshotIds,
+                    snapshots,
+                    commonServices: findCommonServicesInSnapshots(snapshots),
+                    commonProducts: findCommonProductsInSnapshots(snapshots),
+                    commonPhases: findCommonPhasesInSnapshots(snapshots),
+                    overlapEndTimeSeconds: Math.max(1, Math.floor(getMaxSnapshotDuration(snapshots.map((s) => s.metadata)) / 1000)),
+                };
+                const { commonServices, commonProducts, commonPhases, overlapEndTimeSeconds } = comparison;
 
                 // Build success message with snapshot info
                 const snapshotInfo = formatSnapshotInfo(snapshots);
@@ -272,63 +410,18 @@ comparisonPage.addActivationHandler(() => {
                     overlapEndTimeSeconds,
                 };
 
-                const successMessage = `Successfully loaded ${snapshots.length} snapshots:\n\n${snapshotInfo}\n\nCommon phases (${commonPhases.length}): ${commonPhases.join(', ') || 'none'}\n\n✓ All snapshots validated and ready for comparison!`;
+                const successMessage = `Successfully loaded ${snapshots.length} snapshots:\n\n${snapshotInfo}\n\nCommon phases (${commonPhases.length}): ${commonPhases.map((p) => p.label).join(', ') || 'none'}\n\n✓ All snapshots validated and ready for comparison!`;
 
                 showStatusMessage(successMessage, 'success');
 
-                // Prepare header + pickers; final render happens below together with tabs
                 // Create per-snapshot, non-URL-synced time ranges and pickers
                 timeRanges = snapshots.map(() => createNoUrlSyncTimeRange());
-                timeRanges.forEach((tr, idx) => {
-                    const meta = snapshots[idx].metadata;
-                    tr.onTimeRangeChange({
-                        from: dateTime(meta.ts_start),
-                        to: dateTime(meta.ts_end),
-                        raw: { from: meta.ts_start, to: meta.ts_end }
-                    });
-                });
-
-                // Build tabs from common services using unified page builder
-                const tabs = buildServiceTabs({
-                    snapshotIds,
-                    services: commonServices,
-                    mode: 'comparison',
-                    routePrefix: ROUTES.Compare,
-                    timeRanges,
-                    overlapMode: isOverlapModeEnabled(),
-                    overlapEndTimeSeconds,
-                    products: commonProducts,
-                });
-
-                // Handler: clicking a common phase sets all time ranges to that phase
-                const onSelectCommonPhase = (label: string) => {
-                    syncTimeRangesToPhase(timeRanges, snapshots, label);
-                };
-
-                const onSelectFullRange = () => {
-                    syncTimeRangesToFullRange(timeRanges, snapshots);
-                };
-
-                // Render the unified compare header (title list + common phase pills + actions)
-                const headerItems = snapshots.map((s, idx) => ({
-                    id: s.id,
-                    meta: s.snapshot.metadata,
-                    title: `Snapshot ${String.fromCharCode(65 + idx)}`,
-                }));
-                comparisonPage.setState({
-                    renderTitle: () => React.createElement(CompareHeaderContainer, {
-                        items: headerItems,
-                        commonPhases,
-                        onSelectCommonPhase,
-                        onSelectFullRange,
-                    }),
-                    // Clear controls to avoid duplicate pickers above tabs
-                    controls: [],
-                    tabs,
-                    subTitle: '',
-                });
-
+                loaded = comparison;
+                applyCompareState(comparison);
             } catch (error) {
+                if (isStale()) {
+                    return;
+                }
                 const errorMessage = error instanceof Error ? error.message : 'Failed to load snapshots';
                 showStatusMessage(`Error loading snapshots: ${errorMessage}`, 'error');
                 currentLoadedSnapshotIds = [];
@@ -342,18 +435,31 @@ comparisonPage.addActivationHandler(() => {
     // Load snapshots immediately on mount
     loadSnapshotsFromUrl();
 
-    // Subscribe to URL changes to reload only when snapshot IDs change (ignore refresh/phase churn)
+    // Subscribe to URL changes: reload when the snapshot IDs change, and
+    // re-apply the view and phase when only those change. The page's own URL
+    // writes match the applied state, so they apply nothing.
     const urlSubscription = locationService.getHistory().listen(() => {
-        const nextSnapshotIds = getSnapshotIdsFromParams();
-        const nextSignature = nextSnapshotIds.join('|');
-        if (nextSignature !== currentSnapshotSignature) {
+        if (!locationService.getLocation().pathname.startsWith(comparePath)) {
+            return;
+        }
+        const nextSignature = distinctSnapshotIds(getSnapshotIdsFromParams()).join('|');
+        if (nextSignature !== currentLoadedSnapshotIds.join('|')) {
             loadSnapshotsFromUrl();
+            return;
+        }
+        if (loaded) {
+            const requested = requestedCompareState(loaded.commonPhases);
+            if (requested.overlap !== overlapMode || requested.phase !== comparePhase) {
+                applyCompareState(loaded);
+            }
         }
     });
 
     // Return deactivation handler
     return () => {
         urlSubscription();
+        loadGeneration += 1;
+        loaded = null;
         // Restore previous layout mode when leaving compare page
         if (layoutService.getLayout() !== previousLayout) {
             layoutService.setLayout(previousLayout);

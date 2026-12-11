@@ -2,6 +2,10 @@ import { snapshotService } from './snapshotService';
 import { SnapshotData, SnapshotMetadata } from '../types/snapshot';
 import { findCommonServices } from '../config/services';
 import { PRODUCT_CONFIGS, resolveProducts } from '../config/products';
+import { findCommonPhases, PhaseOccurrence } from '../utils/phaseKeys';
+
+/** A phase every compared snapshot has: its occurrence key and display label. */
+export type CommonPhase = Omit<PhaseOccurrence, 'phase'>;
 
 const FALLBACK_WINDOW_MS = 15 * 60 * 1000;
 
@@ -142,49 +146,12 @@ export function findCommonProductsInSnapshots(snapshots: LoadedSnapshot[]): stri
 }
 
 /**
- * Find phase labels that are common to all loaded snapshots.
- * Matches phases by label (case-insensitive, trimmed).
- *
- * @param snapshots - Array of loaded snapshots
- * @returns Array of common phase labels in the order from first snapshot
- *
- * @example
- * const phases = findCommonPhasesInSnapshots([snapshot1, snapshot2]);
- * // Returns: ['Load', 'Steady State', 'Drain']
+ * Find the phases every loaded snapshot has, keyed by occurrence (`access`,
+ * `access#2`, ...) so a repeated phase can be picked, in the first snapshot's
+ * order. Labels match case-insensitively, ignoring surrounding whitespace.
  */
-export function findCommonPhasesInSnapshots(snapshots: LoadedSnapshot[]): string[] {
-    if (snapshots.length === 0) {
-        return [];
-    }
-
-    // Get normalized phase label sets from each snapshot
-    const phaseLabelSets = snapshots.map((s) => {
-        const phases = Array.isArray(s.metadata.phases) ? s.metadata.phases : [];
-        return new Set(
-            phases
-                .map((p: any) => (typeof p?.label === 'string' ? p.label.trim().toLowerCase() : ''))
-                .filter((lbl: string) => lbl.length > 0)
-        );
-    });
-
-    // Find common normalized labels
-    const commonPhaseNorms = phaseLabelSets.length > 0
-        ? [...phaseLabelSets[0]].filter((lbl) => phaseLabelSets.every((set) => set.has(lbl)))
-        : [];
-
-    // Get original-case labels from first snapshot in their original order
-    const firstLabelsOrdered: string[] = (Array.isArray(snapshots[0].metadata.phases)
-        ? snapshots[0].metadata.phases
-        : [])
-        .map((p: any) => (typeof p?.label === 'string' ? p.label : ''))
-        .filter((lbl: string) => lbl.length > 0);
-
-    // Filter to only common phases, preserving order and removing duplicates
-    const commonPhases = firstLabelsOrdered
-        .filter((lbl) => commonPhaseNorms.includes(lbl.trim().toLowerCase()))
-        .filter((v, i, arr) => arr.indexOf(v) === i);
-
-    return commonPhases;
+export function findCommonPhasesInSnapshots(snapshots: LoadedSnapshot[]): CommonPhase[] {
+    return findCommonPhases(snapshots.map((s) => s.metadata.phases));
 }
 
 /**

@@ -6,11 +6,13 @@ import { SettingsDropdown } from '../SettingsDropdown/SettingsDropdown';
 import { CompareSnapshotItem, CompareTitleList } from './CompareTitleList';
 import { CommonPhasePills } from './CommonPhasePills';
 import { HeaderActionRow, HeaderAction } from './HeaderActionRow';
+import type { CommonPhase } from '../../services/snapshotLoader';
 
 export interface CompareDashboardHeaderProps {
     items: CompareSnapshotItem[];
-    commonPhases: string[];
-    onSelectCommonPhase: (label: string) => void;
+    commonPhases: CommonPhase[];
+    activePhase: string | null;
+    onSelectCommonPhase: (key: string) => void;
     onSelectFullRange: () => void;
     overlapEnabled: boolean;
     settingsDropdown?: SettingsDropdown;
@@ -21,6 +23,7 @@ export function CompareDashboardHeader(props: CompareDashboardHeaderProps) {
     const {
         items,
         commonPhases,
+        activePhase,
         onSelectCommonPhase,
         onSelectFullRange,
         overlapEnabled,
@@ -38,6 +41,7 @@ export function CompareDashboardHeader(props: CompareDashboardHeaderProps) {
             </div>
             <CommonPhasePills
                 commonPhases={commonPhases}
+                activePhase={activePhase}
                 onSelectCommonPhase={onSelectCommonPhase}
                 onSelectFullRange={onSelectFullRange}
                 disabled={overlapEnabled}
