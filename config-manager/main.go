@@ -19,6 +19,13 @@ import (
 	"github.com/couchbase/config-manager/internal/storage"
 )
 
+// version and revision are stamped at build time with
+// -ldflags "-X main.version=... -X main.revision=...".
+var (
+	version  = "unknown"
+	revision = "unknown"
+)
+
 func main() {
 	var configPath string
 	// If config is not provided, use the defaults with any of the flag overrides
@@ -54,7 +61,8 @@ func main() {
 	// Initialize logger with the configured log level
 	logger.InitLogger(cfg.Logging.Level)
 
-	logger.Info("Config Manager Service Starting...")
+	logger.Info("Config Manager Service Starting...", "version", version, "revision", revision)
+	metrics.RegisterBuildInfo(version, revision)
 	logger.Info("Configuration loaded",
 		"server_port", cfg.Server.Port,
 		"server_host", cfg.Server.Host,

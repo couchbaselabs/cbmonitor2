@@ -191,7 +191,13 @@ var testHookAfterMetadataLookup func()
 
 func (h *Handler) decodeSnapshotRequest(w http.ResponseWriter, r *http.Request) (*models.SnapshotRequest, bool) {
 	var req models.SnapshotRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "Payload too large", http.StatusRequestEntityTooLarge)
+			return nil, false
+		}
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return nil, false
 	}
@@ -453,9 +459,11 @@ func (h *Handler) DeleteSnapshotRequest(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// maxPatchBody bounds a PATCH body; a phase label and a services list are a
-// few hundred bytes.
-const maxPatchBody = 1 << 20
+// maxRequestBody bounds a request body, so an oversized one is refused with
+// 413 rather than read into memory. A create lists a few clusters' hosts and
+// credentials, a few kilobytes even for a large cluster; a PATCH carries a
+// phase label and a services list, a few hundred bytes.
+const maxRequestBody = 1 << 20
 
 // PatchSnapshotRequest refreshes a snapshot's keepalive and records any phase
 // or services update. The keepalive never depends on the metadata store. A
@@ -467,7 +475,7 @@ func (h *Handler) PatchSnapshotRequest(w http.ResponseWriter, r *http.Request, s
 		Services []string `json:"services,omitempty"`
 	}
 	if r.ContentLength != 0 {
-		r.Body = http.MaxBytesReader(w, r.Body, maxPatchBody)
+		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) {

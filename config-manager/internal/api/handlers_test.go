@@ -431,10 +431,29 @@ func TestPatchSnapshotWithoutBodyIsAKeepalive(t *testing.T) {
 func TestPatchRejectsAnOversizedBody(t *testing.T) {
 	h := newHarness(t)
 	id := h.create(newFakeCluster(t))
-	body := `{"phase":"` + strings.Repeat("x", maxPatchBody) + `","mode":"start"}`
+	body := `{"phase":"` + strings.Repeat("x", maxRequestBody) + `","mode":"start"}`
 	if rec := h.do(http.MethodPatch, "/api/v1/snapshot/"+id, body); rec.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("status %d, want 413", rec.Code)
 	}
+}
+
+// A create body over the limit is refused before it is read into memory, and
+// creates nothing.
+func TestCreateRejectsAnOversizedBody(t *testing.T) {
+	h := newHarness(t)
+	host, port := newFakeCluster(t).hostPort(t)
+	req := snapshotRequest(host, port)
+	req["label"] = strings.Repeat("x", maxRequestBody)
+
+	for _, c := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/snapshot"},
+		{http.MethodPut, "/api/v1/snapshot/oversized"},
+	} {
+		if rec := h.do(c.method, c.path, req); rec.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("%s: status %d, want 413", c.method, rec.Code)
+		}
+	}
+	assertNoScrapeFiles(t, h.dir)
 }
 
 func TestUnknownSnapshotIs404(t *testing.T) {

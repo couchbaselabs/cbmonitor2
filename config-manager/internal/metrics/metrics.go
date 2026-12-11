@@ -123,6 +123,16 @@ func methodLabel(m string) string {
 	return "other"
 }
 
+// RegisterBuildInfo exports the running build's version and revision as a
+// constant 1, so a dashboard shows which build is live.
+func RegisterBuildInfo(version, revision string) {
+	promauto.NewGauge(prometheus.GaugeOpts{
+		Name:        "config_manager_build_info",
+		Help:        "1, labelled with the running build's version and revision.",
+		ConstLabels: prometheus.Labels{"version": version, "revision": revision},
+	}).Set(1)
+}
+
 func MarkUp() {
 	Up.Set(1)
 	StartTime.Set(float64(time.Now().Unix()))

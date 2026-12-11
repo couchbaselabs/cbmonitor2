@@ -12,8 +12,11 @@ WORKDIR /app
 # Copy the entire project
 COPY . .
 
+# The build context excludes .git, so the commit comes in as a build argument.
+ARG GIT_COMMIT=unknown
+
 # Build the config-manager service using the Makefile
-RUN make build-cm
+RUN make build-cm GIT_COMMIT=${GIT_COMMIT}
 
 FROM alpine:latest
 
