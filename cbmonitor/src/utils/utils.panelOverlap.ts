@@ -7,6 +7,7 @@ import { layoutService } from "services/layoutService";
 import { NoUrlSyncTimeRange } from "./timeRange";
 import { overlapQueryCacheService } from "../services/overlapQueryCache";
 import { OVERLAP_X_FIELD, overlapTransform } from "./overlapFrames";
+import { LazyPanel, keepDataActiveOnceSeen } from "./lazyPanel";
 
 let panelIdCounter = 0;
 const DEFAULT_OVERLAP_END_TIME_SECONDS = 3 * 60 * 60;
@@ -96,7 +97,7 @@ function getCachedOverlapQueryRunner(metricName: string, options: OverlapPanelOp
             to,
         ],
         createRunner: () => {
-            const runner = new SceneQueryRunner({
+            return new SceneQueryRunner({
                 $timeRange: timeRange,
                 datasource: PROM_DATASOURCE_REF,
                 queries: [{
@@ -105,8 +106,6 @@ function getCachedOverlapQueryRunner(metricName: string, options: OverlapPanelOp
                     legendFormat: options.legendFormat,
                 }],
             });
-            (runner as any).run?.();
-            return runner;
         },
     });
 }
@@ -159,23 +158,28 @@ export function createOverlapMetricPanel(
         panelBuilder.setDescription(descriptionMd);
     } catch (_e) { /* skip */ }
 
-    const panel = panelBuilder.build();
+    // The data sits on the panel, inside the LazyPanel, so the queries run when
+    // the panel first scrolls into view. A runner reused from the cache keeps
+    // its data and does not query again.
     const queryRunner = getCachedOverlapQueryRunner(metricName, options, timeRange);
     const dataTransformer = createOverlapDataTransformer(queryRunner);
+    panelBuilder.setData(dataTransformer);
+    const panel = panelBuilder.build();
 
     // Generate unique panel ID
     const panelId = `panel-${metricName}-${++panelIdCounter}`;
 
     // Check if we should hide this panel when empty
     const shouldHideWhenEmpty = layoutService.getHideEmptyPanels();
+    const lazyPanel = new LazyPanel({ body: panel });
     const flexItem = new SceneFlexItem({
         key: panelId,
         $timeRange: timeRange,
         height: options.height ?? 400,
         width: panelWidth,
         minWidth: panelWidth === '100%' ? '100%' : '45%',
-        body: panel,
-        $data: dataTransformer,
+        body: lazyPanel,
+        $behaviors: [keepDataActiveOnceSeen(lazyPanel)],
         isHidden: false, // Start visible, will hide if no data
     });
 

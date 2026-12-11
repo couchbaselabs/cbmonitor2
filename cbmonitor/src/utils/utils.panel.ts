@@ -8,6 +8,7 @@ import { clusterFilterService } from '../services/clusterFilterService';
 import { instanceFilterService } from '../services/instanceFilterService';
 import { PROM_DATASOURCE_REF } from '../constants';
 import { ROUTES, prefixRoute } from './utils.routing';
+import { LazyPanel, keepDataActiveOnceSeen } from './lazyPanel';
 
 // Global counter for unique panel IDs
 let panelIdCounter = 0;
@@ -213,21 +214,25 @@ export function createMetricPanel(
         panelBuilder.setUnit(options.unit);
     }
 
-    const panel = panelBuilder.build();
+    // The data sits on the panel, inside the LazyPanel, so the queries run when
+    // the panel first scrolls into view.
     const dataTransformer = getNewTimeSeriesDataTransformer(queryRunner);
+    panelBuilder.setData(dataTransformer);
+    const panel = panelBuilder.build();
 
     // Generate unique panel ID
     const panelId = `panel-${metricName}-${++panelIdCounter}`;
 
     // Check if we should hide this panel when empty
     const shouldHideWhenEmpty = layoutService.getHideEmptyPanels();
+    const lazyPanel = new LazyPanel({ body: panel });
     const flexItem = new SceneFlexItem({
         key: panelId,
         height: options.height ?? 300,
         width: panelWidth,
         minWidth: panelWidth === '100%' ? '100%' : '45%',
-        body: panel,
-        $data: dataTransformer,
+        body: lazyPanel,
+        $behaviors: [keepDataActiveOnceSeen(lazyPanel)],
         isHidden: false, // Start visible, will hide if no data
     });
 
