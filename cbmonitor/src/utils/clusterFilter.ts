@@ -15,16 +15,24 @@ export interface ClusterSelector {
  */
 export function clusterSelector(clusterId: string, clusters: Cluster[] | undefined): ClusterSelector {
     const list = Array.isArray(clusters) ? clusters : [];
-    const name = list.find((c) => c.uid === clusterId)?.name?.trim() ?? '';
-    const shared = list.some((c) => c.uid !== clusterId && c.name?.trim() === name);
-    if (name === '' || shared) {
+    const name = list.find((c) => c.uid === clusterId)?.name ?? '';
+    const shared = list.some((c) => c.uid !== clusterId && c.name === name);
+    if (name.trim() === '' || shared) {
         return { label: 'cluster_uuid', value: clusterId };
     }
     return { label: 'cluster_name', value: name };
 }
 
 function escapeLabelValue(value: string): string {
-    return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
+}
+
+// A quoted PromQL string: double or single quoted with backslash escapes, or backtick quoted without.
+const QUOTED = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`/g;
+
+/** Whether a label block matches on a cluster label. Quoted values are not label names, so they are skipped. */
+function hasClusterMatcher(labels: string): boolean {
+    return /\bcluster_(name|uuid)\s*[=!]/.test(labels.replace(QUOTED, '""'));
 }
 
 /**
@@ -39,7 +47,7 @@ function escapeLabelValue(value: string): string {
  */
 export function injectClusterFilter(expr: string, selector: ClusterSelector): string {
     return expr.replace(/(\w+)\{([^}]*)\}/g, (match, metric: string, labels: string) => {
-        if (metric.startsWith('sgw_') || /\bcluster_(name|uuid)\s*[=!]/.test(labels)) {
+        if (metric.startsWith('sgw_') || hasClusterMatcher(labels)) {
             return match;
         }
         const separator = labels.trim() ? ', ' : '';

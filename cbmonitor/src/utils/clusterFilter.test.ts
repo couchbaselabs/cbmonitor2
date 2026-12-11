@@ -13,6 +13,11 @@ describe('clusterSelector', () => {
         expect(clusterSelector('u1', clusters)).toEqual({ label: 'cluster_name', value: 'perf-a' });
     });
 
+    it('matches the name exactly as given, surrounding whitespace included', () => {
+        expect(clusterSelector('u5', [{ uid: 'u5', name: ' perf-b ' }, { uid: 'u6', name: 'perf-b' }]))
+            .toEqual({ label: 'cluster_name', value: ' perf-b ' });
+    });
+
     it('falls back to the UUID for a cluster without a name', () => {
         expect(clusterSelector('u2', clusters)).toEqual({ label: 'cluster_uuid', value: 'u2' });
     });
@@ -51,6 +56,20 @@ describe('injectClusterFilter', () => {
     it('leaves a selector that already filters by either cluster label', () => {
         expect(injectClusterFilter('kv_ops{job="s", cluster_uuid="u1"}', byName)).toBe('kv_ops{job="s", cluster_uuid="u1"}');
         expect(injectClusterFilter('kv_ops{job="s",cluster_name="b"}', byName)).toBe('kv_ops{job="s",cluster_name="b"}');
+    });
+
+    it('does not take a quoted value that mentions a cluster label for a matcher', () => {
+        expect(injectClusterFilter('kv_ops{job="s",bucket="cluster_name=other"}', byName))
+            .toBe('kv_ops{job="s",bucket="cluster_name=other", cluster_name="perf-a"}');
+        expect(injectClusterFilter('kv_ops{bucket=~"x\\"cluster_uuid=u1"}', byName))
+            .toBe('kv_ops{bucket=~"x\\"cluster_uuid=u1", cluster_name="perf-a"}');
+        expect(injectClusterFilter("kv_ops{bucket='cluster_name=other'}", byName))
+            .toBe("kv_ops{bucket='cluster_name=other', cluster_name=\"perf-a\"}");
+    });
+
+    it('escapes a newline in the name', () => {
+        expect(injectClusterFilter('kv_ops{job="s"}', { label: 'cluster_name', value: 'a\nb' }))
+            .toBe('kv_ops{job="s", cluster_name="a\\nb"}');
     });
 
     it('escapes quotes and backslashes in the name', () => {
