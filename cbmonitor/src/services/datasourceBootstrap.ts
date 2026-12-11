@@ -12,6 +12,11 @@ import { API_BASE_URL } from '../constants';
 export interface ReconcileState {
   status: string; // "pending" | "ok" | "skipped" | "error" | "disabled"
   lastError?: string;
+  /**
+   * False when the app configuration turns the Prometheus datasource off,
+   * reconciliation then succeeds without creating it, and a reload would not bring it.
+   */
+  prometheusAvailable?: boolean;
 }
 
 export const POLL_INTERVAL_MS = 500;
@@ -28,7 +33,11 @@ async function fetchReconcileState(): Promise<ReconcileState> {
     showErrorAlert: false,
   });
   const state = response?.reconciliation ?? {};
-  return { status: String(state.status ?? 'unknown'), lastError: state.lastError || undefined };
+  const result: ReconcileState = { status: String(state.status ?? 'unknown'), lastError: state.lastError || undefined };
+  if (typeof response?.prometheusAvailable === 'boolean') {
+    result.prometheusAvailable = response.prometheusAvailable;
+  }
+  return result;
 }
 
 /** Calls the backend so this Grafana start's reconciliation runs, without waiting on it. */

@@ -67,7 +67,7 @@
 
       { "action": "folders:read",      "scope": "folders:uid:*" },
       { "action": "folders:write",     "scope": "folders:uid:*" },
-      { "action": "folders:create" },
+      { "action": "folders:create",    "scope": "folders:uid:general" },
       { "action": "dashboards:read",   "scope": "folders:uid:*" },
       { "action": "dashboards:read",   "scope": "dashboards:uid:*" },
       { "action": "dashboards:create", "scope": "folders:uid:*" },

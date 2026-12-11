@@ -62,7 +62,7 @@ function CBMonitorHome() {
       if (cancelled) {
         return;
       }
-      if (state.status === 'ok' && !alreadyReloaded) {
+      if (state.status === 'ok' && state.prometheusAvailable !== false && !alreadyReloaded) {
         if (!reloadForDatasource()) {
           setSetup({ phase: 'refresh' });
         }
@@ -90,7 +90,9 @@ function CBMonitorHome() {
       {setup.phase === 'missing' && (
         <Alert title="Missing required datasource">
           The <code>{JSON.stringify(PROM_DATASOURCE_REF)}</code> datasource is required to use this app.
-          {setup.state && (
+          {setup.state?.prometheusAvailable === false ? (
+            <p>The Prometheus datasource is turned off in the app configuration.</p>
+          ) : setup.state && (
             <p>
               Datasource setup reported <code>{setup.state.status}</code>
               {setup.state.lastError ? `: ${setup.state.lastError}` : '.'} Check the app configuration page.
